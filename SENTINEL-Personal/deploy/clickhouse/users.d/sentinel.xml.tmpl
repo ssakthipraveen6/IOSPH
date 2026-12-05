@@ -1,0 +1,27 @@
+<!-- Rendered by install-rhel.sh. Only SHA-256 hashes are stored, never the passwords. -->
+<clickhouse>
+  <users>
+    <!-- Local admin for backup.sh on this host only (no network access). -->
+    <default>
+      <password></password>
+      <networks><ip>127.0.0.1</ip><ip>::1</ip></networks>
+    </default>
+    <!-- API and worker: read logs only. -->
+    <sentinel_ro>
+      <password_sha256_hex>${CH_RO_SHA256}</password_sha256_hex>
+      <profile>readonly</profile>
+      <networks><ip>::/0</ip></networks>
+      <grants><query>GRANT SELECT ON sentinel.*</query></grants>
+    </sentinel_ro>
+    <!-- Gateway: create the logs table once and insert. -->
+    <sentinel_rw>
+      <password_sha256_hex>${CH_RW_SHA256}</password_sha256_hex>
+      <profile>default</profile>
+      <networks><ip>::/0</ip></networks>
+      <grants>
+        <query>GRANT SELECT, INSERT, CREATE DATABASE, CREATE TABLE, ALTER TABLE ON sentinel.*</query>
+        <query>GRANT CLUSTER ON *.*</query>
+      </grants>
+    </sentinel_rw>
+  </users>
+</clickhouse>

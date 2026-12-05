@@ -1,0 +1,32 @@
+<clickhouse>
+  <listen_host>::</listen_host>
+  <remote_servers>
+    <sentinel>
+      <shard>
+        <internal_replication>true</internal_replication>
+        <replica>
+          <host>${CH1_HOST}</host>
+          <port>9440</port>
+          <secure>1</secure>
+        </replica>
+        <replica>
+          <host>${CH2_HOST}</host>
+          <port>9440</port>
+          <secure>1</secure>
+        </replica>
+      </shard>
+    </sentinel>
+  </remote_servers>
+  <zookeeper>
+    <node>
+      <host>${KEEPER_HOST}</host>
+      <port>9281</port>
+      <secure>1</secure>
+    </node>
+  </zookeeper>
+  <!-- Used by ReplicatedMergeTree paths: one shard, this host is one replica. -->
+  <macros>
+    <shard>01</shard>
+    <replica>${REPLICA_NAME}</replica>
+  </macros>
+</clickhouse>

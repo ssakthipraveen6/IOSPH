@@ -1,0 +1,45 @@
+---
+- name: Previous version exists
+  ansible.builtin.stat:
+    path: "{{ agent_home }}/prev/otelcol-contrib.rpm"
+  register: prev_rpm
+
+- name: Stop the agent
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    state: stopped
+  loop:
+    - sentinel-otelcol
+    - sentinel-probe
+  failed_when: false
+
+- name: Restore the previous files
+  ansible.builtin.shell: |
+    set -e
+    rm -rf "{{ agent_home }}/current"
+    cp -a "{{ agent_home }}/prev" "{{ agent_home }}/current"
+  args:
+    executable: /bin/bash
+  when: prev_rpm.stat.exists
+  changed_when: true
+
+- name: Reinstall the previous otelcol-contrib
+  ansible.builtin.command:
+    cmd: rpm -Uvh --replacepkgs --oldpackage {{ agent_home }}/current/otelcol-contrib.rpm
+  when: prev_rpm.stat.exists
+  changed_when: true
+
+- name: Start the previous version
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    state: started
+    daemon_reload: true
+  loop:
+    - sentinel-otelcol
+    - sentinel-probe
+  when: prev_rpm.stat.exists
+
+- name: No previous version on a first install
+  ansible.builtin.debug:
+    msg: "{{ inventory_hostname }}: first install failed and there is nothing to roll back to; the agent is left stopped."
+  when: not prev_rpm.stat.exists

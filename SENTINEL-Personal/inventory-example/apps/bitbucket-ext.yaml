@@ -1,0 +1,76 @@
+schema: 2
+app: bitbucket-ext
+name: Bitbucket External
+owner_group: devops
+snow_ci: CI-BITBUCKET-EXT
+category: scm
+tier: tier1
+regions: [emea]
+pack: bitbucket
+enabled: true
+shared: [avi-emea, corp-sso, pg-core, nas-emea]
+components:
+  - id: url
+    kind: url
+    name: Bitbucket External VIP
+    owner_group: netops
+    region: emea
+    hosts: ["https://bitbucket-ext.example.internal"]
+    secret: bitbucket-ext-token
+    depends_on: ["bitbucket-ext/vip", "shared/avi-emea", "shared/corp-sso"]
+  - id: vip
+    kind: avi_vs
+    name: Bitbucket External Avi VIP
+    owner_group: network-edge
+    snow_ci: CI-BITBUCKET-EXT-VIP
+    region: emea
+    hosts: ["FILL-bitbucket-ext-vs"]   # the Avi virtual service name
+    secret: avi-readonly
+    depends_on: ["shared/avi-emea"]
+  - id: db
+    kind: database
+    name: Bitbucket External Database
+    owner_group: dba
+    snow_ci: CI-BITBUCKET-EXT-DB
+    region: emea
+    engine: postgresql
+    port: 5432
+    hosts_from: db             # database server in hosts/bitbucket-ext.ini
+    secret: bitbucket-ext-db-readonly
+    depends_on: ["shared/pg-core"]
+  - id: nas
+    kind: nas_share
+    name: Bitbucket External Shared Storage
+    owner_group: storage
+    snow_ci: CI-BITBUCKET-EXT-NAS
+    region: emea
+    hosts: ["FILL:/vol/bitbucket_ext_shared"]   # the NAS export path (remove "FILL:")
+    depends_on: ["shared/nas-emea"]
+  - id: stg-url
+    kind: url
+    name: Bitbucket External (staging)
+    owner_group: devops
+    snow_ci: CI-BITBUCKET-EXT-STG
+    region: emea
+    env: staging
+    hosts: ["https://bitbucket-ext-stg.example.internal"]
+node_groups:
+  - id: cluster-emea
+    name: External Cluster EMEA
+    role: app_node
+    os: linux
+    region: emea
+    expected_count: 4
+    hosts_from: cluster-emea
+    discovery: hosts
+    owner_group: devops
+  - id: stg-nodes
+    name: Bitbucket External Staging Servers
+    role: app_node
+    os: linux
+    region: emea
+    env: staging
+    expected_count: 1
+    hosts_from: stg-nodes
+    discovery: hosts
+    owner_group: devops

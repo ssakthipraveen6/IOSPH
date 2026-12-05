@@ -1,0 +1,10 @@
+- id: tc-queue
+  name: TeamCity build queue high
+  kind: threshold
+  query: teamcity_build_queue
+  op: '>'
+  threshold: 30
+  for_s: 300
+  severity: warning
+  scope:
+    app: teamcity

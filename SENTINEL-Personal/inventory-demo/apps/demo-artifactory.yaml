@@ -1,0 +1,61 @@
+schema: 2
+app: demo-artifactory
+name: Demo Artifactory
+owner_group: devops-platform
+snow_ci: DEMO-CI-ARTIFACTORY
+region: emea
+category: artifact_repository
+pack: artifactory
+env: stg_demo
+regions: [emea, apac]
+enabled: true
+shared: [demo-nas-emea, demo-k8s-build, demo-pg-core]
+
+components:
+  - id: app
+    kind: server
+    name: Demo Artifactory Node
+    owner_group: devops-platform
+    snow_ci: DEMO-CI-ART-APP
+    hosts_from: app
+    depends_on: ["demo-artifactory/db", "demo-artifactory/nas"]
+    probe:
+      nas_paths: ["/vol/demo_artifactory"]
+    fix_actions: ["demo-art-cleanup"]
+  - id: db
+    kind: database
+    name: Demo Artifactory PostgreSQL
+    owner_group: dba
+    snow_ci: DEMO-CI-ART-DB
+    engine: postgresql
+    hosts_from: db
+    depends_on: ["shared/demo-pg-core"]
+  - id: nas
+    kind: nas_share
+    name: Demo Artifactory Filestore
+    owner_group: storage
+    snow_ci: DEMO-CI-ART-NAS
+    hosts: ["/vol/demo_artifactory"]
+    depends_on: ["shared/demo-nas-emea"]
+  - id: url
+    kind: url
+    name: Demo Artifactory UI
+    owner_group: devops-platform
+    snow_ci: DEMO-CI-ART-URL
+    hosts: ["https://demo-artifactory.invalid"]
+    depends_on: ["demo-artifactory/app"]
+
+fix_actions:
+  - id: demo-art-cleanup
+    title: Clean Demo Artifactory Trash
+    type: jenkins
+    target: DEMO-artifactory-cleanup
+    risk: low
+# Code-level tracing (phase 2). Demo data comes from sentinel/demo/traces.py.
+tracing:
+  enabled: true
+  service_name: demo-artifactory
+  sample_pct: 10
+issues:
+  jira:
+    jql: 'project = DEMOART AND statusCategory != Done ORDER BY priority DESC'

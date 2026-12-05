@@ -1,0 +1,184 @@
+"""Main entry point for sentinel-probe.
+
+Commands:
+  sentinel-probe [run] --config probe.json [--once]
+      Run the host checks every interval_seconds.
+  sentinel-probe launch-collector --config probe.json --otelcol PATH --collector-config FILE
+      Fetch the ingest token (CyberArk CCP in production), then run the
+      collector with the token in its environment only. Used as the service
+      command for the collector so the token never touches disk.
+"""
+from __future__ import annotations
+
+import argparse
+import logging
+import os
+from pathlib import Path
+import subprocess
+import threading
+import time
+from typing import Any, Callable
+
+from sentinel_probe import __version__
+from sentinel_probe.checks.connections import collect_connections
+from sentinel_probe.checks.handles import check_handles
+from sentinel_probe.checks.localhost import check_localhost
+from sentinel_probe.checks.nas import check_nas
+from sentinel_probe.checks.ntp import check_ntp
+from sentinel_probe.checks.packages import build_cyclonedx_sbom, collect_packages, os_info
+from sentinel_probe.checks.tcp import check_tcp
+from sentinel_probe.checks.watch import scan_watched_files
+from sentinel_probe.config import ProbeConfig
+from sentinel_probe.otlp import build_logs_payload, build_metrics_payload, post_json
+from sentinel_probe.secrets import TokenUnavailable, ingest_token
+
+logger = logging.getLogger("sentinel_probe")
+
+# A check whose previous run is still stuck (for example a hung NAS mount) is
+# skipped instead of piling up threads.
+_RUNNING: dict[str, threading.Thread] = {}
+
+
+def run_with_timeout(name: str, fn: Callable[[], list[dict[str, Any]]], timeout_s: float) -> list[dict[str, Any]]:
+    prev = _RUNNING.get(name)
+    if prev is not None and prev.is_alive():
+        return [{"name": "sentinel_probe_check_timeout", "value": 1.0, "labels": {"check": name}}]
+    box: dict[str, Any] = {}
+
+    def target() -> None:
+        try:
+            box["points"] = fn()
+        except Exception as exc:  # a failing check never stops the others
+            box["error"] = exc
+
+    t = threading.Thread(target=target, name=f"check-{name}", daemon=True)
+    _RUNNING[name] = t
+    t.start()
+    t.join(timeout_s)
+    if t.is_alive():
+        logger.warning("check %s exceeded %.0fs", name, timeout_s)
+        return [{"name": "sentinel_probe_check_timeout", "value": 1.0, "labels": {"check": name}}]
+    if "error" in box:
+        logger.warning("check %s failed: %s", name, box["error"])
+        return [{"name": "sentinel_probe_check_error", "value": 1.0, "labels": {"check": name}}]
+    return box.get("points", [])
+
+
+def run_once(cfg: ProbeConfig) -> None:
+    points: list[dict] = [{"name": "sentinel_probe_up", "value": 1.0, "labels": {}}]
+    t = cfg.check_timeout_seconds
+    if cfg.localhost_url:
+        points.extend(run_with_timeout("localhost", lambda: check_localhost(cfg.localhost_url), t))
+    if cfg.nas_paths:
+        points.extend(run_with_timeout("nas", lambda: check_nas(cfg.nas_paths, write_dir=cfg.nas_write_dir, host=cfg.host), t))
+    points.extend(run_with_timeout("ntp", lambda: check_ntp(cfg.ntp_server), t))
+    points.extend(run_with_timeout("handles", check_handles, t))
+    points.extend(run_with_timeout("tcp", check_tcp, t))
+
+    events: list[dict] = []
+    if cfg.watch_paths:
+        out = run_with_timeout("watch", lambda: scan_watched_files(cfg.watch_paths, Path(cfg.state_file)), max(t, 60.0))
+        for item in out:
+            if item.get("name") in ("sentinel_probe_check_timeout", "sentinel_probe_check_error"):
+                points.append(item)
+            else:
+                events.append(item)
+
+    post_json(
+        f"{cfg.otlp_endpoint.rstrip('/')}/v1/metrics",
+        build_metrics_payload(points, cfg.host, cfg.app, extra_resource={"sentinel.probe.version": __version__}),
+    )
+    if events:
+        post_json(f"{cfg.otlp_endpoint.rstrip('/')}/v1/logs", build_logs_payload(events, cfg.host, cfg.app))
+
+
+def upload_sbom(cfg: ProbeConfig, token_fn: Callable[[ProbeConfig], str] = ingest_token, post: Callable[..., None] = post_json) -> bool:
+    if not (cfg.packages and cfg.sbom_url):
+        return False
+    try:
+        token = token_fn(cfg)
+    except TokenUnavailable as exc:
+        logger.warning("SBOM upload skipped: %s", exc)
+        return False
+    sbom = build_cyclonedx_sbom(cfg.host, collect_packages(), os_info())
+    post(cfg.sbom_url, sbom, headers={"Authorization": f"Bearer {token}"}, timeout=60.0)
+    return True
+
+
+def upload_connections(
+    cfg: ProbeConfig,
+    token_fn: Callable[[ProbeConfig], str] = ingest_token,
+    post: Callable[..., None] = post_json,
+    collect: Callable[..., list[dict[str, Any]]] = collect_connections,
+) -> bool:
+    """Send this host's established connections for dependency discovery."""
+    if not (cfg.connections and cfg.connections_url):
+        return False
+    try:
+        token = token_fn(cfg)
+    except TokenUnavailable as exc:
+        logger.warning("Connections upload skipped: %s", exc)
+        return False
+    rows = collect(cfg.ignore_ports, cfg.ignore_ips)
+    post(cfg.connections_url, {"host": cfg.host, "app": cfg.app, "connections": rows},
+         headers={"Authorization": f"Bearer {token}"}, timeout=30.0)
+    return True
+
+
+def launch_collector(cfg: ProbeConfig, otelcol: str, collector_config: str, token_fn: Callable[[ProbeConfig], str] = ingest_token, popen=subprocess.Popen) -> int:
+    token = token_fn(cfg)
+    env = dict(os.environ)
+    env["SENTINEL_INGEST_TOKEN"] = token
+    proc = popen([otelcol, f"--config={collector_config}"], env=env)
+    try:
+        return proc.wait()
+    except KeyboardInterrupt:
+        proc.terminate()
+        return proc.wait()
+
+
+def main(argv: list[str] | None = None) -> int:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    parser = argparse.ArgumentParser(prog="sentinel-probe")
+    parser.add_argument("command", nargs="?", default="run", choices=["run", "launch-collector"])
+    parser.add_argument("--config", type=Path, default=Path("probe.json"))
+    parser.add_argument("--once", action="store_true")
+    parser.add_argument("--otelcol", default="otelcol-contrib")
+    parser.add_argument("--collector-config", default="collector.yaml")
+    args = parser.parse_args(argv)
+
+    cfg = ProbeConfig.from_file(args.config)
+    if cfg is None:
+        logger.warning("probe.json not found at %s; exiting cleanly", args.config)
+        return 0
+
+    if args.command == "launch-collector":
+        return launch_collector(cfg, args.otelcol, args.collector_config)
+
+    last_sbom = -1e12
+    last_conn = -1e12
+    while True:
+        try:
+            run_once(cfg)
+        except Exception as exc:
+            logger.warning("Probe tick error: %s", exc)
+        if (time.monotonic() - last_sbom) >= 86400:
+            try:
+                if upload_sbom(cfg):
+                    last_sbom = time.monotonic()
+            except Exception as exc:
+                logger.warning("SBOM upload failed: %s", exc)
+        if (time.monotonic() - last_conn) >= max(60, cfg.connections_interval_seconds):
+            try:
+                upload_connections(cfg)
+            except Exception as exc:
+                logger.warning("Connections upload failed: %s", exc)
+            last_conn = time.monotonic()
+        if args.once:
+            break
+        time.sleep(max(10, cfg.interval_seconds))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

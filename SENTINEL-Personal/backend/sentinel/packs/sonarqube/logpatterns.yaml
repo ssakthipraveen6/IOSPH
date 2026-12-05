@@ -1,0 +1,12 @@
+- id: ce_task_failures
+  title: CE task failures
+  match: "(Compute Engine.*FAILED|CeWorker.*Error)"
+  severity: warning
+  min_count_5m: 2
+  hint: "SonarQube Compute Engine background task failed."
+- id: es_out_of_disk
+  title: ES out of disk
+  match: "(high disk watermark|flood stage disk watermark)"
+  severity: critical
+  min_count_5m: 1
+  hint: "Elasticsearch index disk watermark exceeded."

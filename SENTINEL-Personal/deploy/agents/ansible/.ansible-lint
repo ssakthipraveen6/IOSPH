@@ -1,0 +1,6 @@
+---
+# Offline hosts: rpm -Uvh --oldpackage is needed for rollback (no yum repo).
+# Role variables keep short names because they are set per site in group_vars.
+skip_list:
+  - var-naming[no-role-prefix]
+  - command-instead-of-module

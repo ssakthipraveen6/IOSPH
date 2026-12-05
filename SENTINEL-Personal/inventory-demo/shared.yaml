@@ -1,0 +1,36 @@
+items:
+  - id: demo-avi-emea
+    kind: avi_controller
+    name: Demo Avi Controller EMEA
+    owner_group: netops
+    snow_ci: DEMO-CI-AVI-EMEA
+    region: emea
+    env: stg_demo
+  - id: demo-nas-emea
+    kind: nas_filer
+    name: Demo NAS Filer EMEA
+    owner_group: storage
+    snow_ci: DEMO-CI-NAS-EMEA
+    region: emea
+    env: stg_demo
+  - id: demo-pg-core
+    kind: db_cluster
+    name: Demo Shared PostgreSQL Cluster
+    owner_group: dba
+    snow_ci: DEMO-CI-PG-CORE
+    region: emea
+    env: stg_demo
+  - id: demo-k8s-build
+    kind: k8s_cluster
+    name: Demo Build Kubernetes Cluster
+    owner_group: platform
+    snow_ci: DEMO-CI-K8S-BUILD
+    region: emea
+    env: stg_demo
+  - id: demo-corp-ldap
+    kind: ldap
+    name: Demo Corporate LDAP
+    owner_group: iam
+    snow_ci: DEMO-CI-LDAP
+    region: emea
+    env: stg_demo

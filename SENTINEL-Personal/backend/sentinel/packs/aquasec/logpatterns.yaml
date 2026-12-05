@@ -1,0 +1,12 @@
+- id: gateway_disconnects
+  title: Gateway disconnects
+  match: "(gateway.*disconnect|enforcer.*disconnected)"
+  severity: warning
+  min_count_5m: 2
+  hint: "Aqua enforcer lost connection to Aqua Gateway."
+- id: db_errors
+  title: DB errors
+  match: "(pq: .*|database connection failed|SQLSTATE)"
+  severity: critical
+  min_count_5m: 1
+  hint: "Aqua Console PostgreSQL database error."

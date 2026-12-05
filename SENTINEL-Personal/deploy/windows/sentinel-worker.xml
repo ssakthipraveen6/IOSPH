@@ -1,0 +1,16 @@
+<service>
+  <id>sentinel-worker</id>
+  <name>SENTINEL Worker</name>
+  <description>SENTINEL background polling, alerting and correlation worker</description>
+  <executable>%SENTINEL_HOME%\venv\Scripts\python.exe</executable>
+  <arguments>-m sentinel.launch --env "%SENTINEL_CONFIG_FILE%" worker</arguments>
+  <workingdirectory>%SENTINEL_HOME%\backend</workingdirectory>
+  <logpath>%SENTINEL_LOG_DIR%</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>8</keepFiles>
+  </log>
+  <startmode>Automatic</startmode>
+  <stoptimeout>30 sec</stoptimeout>
+  <onfailure action="restart" delay="5 sec"/>
+</service>

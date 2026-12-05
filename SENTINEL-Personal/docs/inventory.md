@@ -1,0 +1,258 @@
+# SENTINEL Inventory Guide (Schema v2)
+
+## Adding an Application
+
+1. Copy `inventory/apps/_TEMPLATE.yaml` to `inventory/apps/<app>.yaml`.
+2. Fill in `app` (lowercase slug), `name`, `owner_group`, `snow_ci`, `category`, `tier`, and `regions`.
+3. Add `components` (URLs, databases, Avi virtual services, NAS shares) and `shared` references to items in `inventory/shared.yaml`.
+4. Validate locally before committing:
+   ```powershell
+   sentinel inventory check inventory-example
+   ```
+
+## Adding a Node Group
+
+Node groups represent large pools (e.g., 200 Windows build agents) without listing every host:
+
+```yaml
+node_groups:
+  - id: win-build
+    name: Windows Build Agents
+    role: build_agent
+    os: windows
+    region: emea
+    expected_count: 200
+    discovery: pack
+    warn_below_pct: 90
+    crit_below_pct: 75
+    owner_group: devops
+```
+
+## Server lists: one hosts file per app (Ansible style)
+
+Keep each app's servers out of its YAML in `inventory/hosts/<app>.ini`, with the same name as `apps/<app>.yaml`. The format is an Ansible INI inventory:
+
+```ini
+[windows]
+jnk-ctl-01
+jnk-ctl-02
+
+[linux]
+jnk-agent-[001:200]
+jnk-jump-0[1:2].example.internal
+
+[controller]
+jnk-ctl-0[1:2]
+
+[build-agents]
+jnk-agent-[001:200]
+```
+
+- `[windows]` and `[linux]` give each server's OS. SENTINEL uses it on the Hosts page and for `sentinel render-agent` / `sentinel agents render` when `--os` is not given. You can also write `os=windows` after a host name.
+- Other groups are roles. Use them in the app YAML with `hosts_from`, on a component or a node group:
+  ```yaml
+  components:
+    - id: controller
+      kind: server
+      hosts_from: controller          # or a list: [controller, extra-group]
+  node_groups:
+    - id: build-agents
+      discovery: hosts
+      hosts_from: build-agents        # os is filled from [windows]/[linux] when not set
+  ```
+- A server component or node group whose `id` matches a group name and lists no `hosts` gets that group without `hosts_from`.
+- Hosts in the YAML and in the file are added together, without duplicates.
+- Supported: ranges (`web[01:20]`, `db-[a:c]`), `[group:children]`, `key=value` after a host, `#` and `;` comments. `[group:vars]` is accepted and ignored. Never put passwords here; secrets come from CyberArk.
+- An error in the hosts file (unknown group, a host under both `[windows]` and `[linux]`, a bad line) rejects that app and keeps its last good version, the same as a YAML error. The line number is shown on the Inventory page.
+- The file is optional: apps that list `hosts` in their YAML keep working. Start from `inventory/hosts/_TEMPLATE.ini`.
+- Every example app already has one, with placeholder names (`*.example.internal`). `sentinel setup-check` lists each node group that still has placeholder servers, and node groups whose `expected_count` does not match the servers listed.
+- `sentinel agents render --hosts <name> ...` works for any server in a hosts file, whether it belongs to a component or a node group.
+
+## PROD and STG (the header toggle)
+
+The PROD/STG toggle in the header filters every screen to one environment. Each item gets its environment like this:
+
+1. Its own `env:` (`prod` or `staging`) on a component or node group.
+2. Otherwise the app's `env:` at the top of the app file.
+3. Otherwise the install default: `SENTINEL_INVENTORY_DEFAULT_ENV`, or `SENTINEL_ENVIRONMENT` when that is not set.
+
+Shared items in `shared.yaml` can also use `env: all` (for example LDAP or SSO used by both).
+Data SENTINEL cannot match to any inventory item (an unknown host or component) shows only in the default environment, so nothing is lost.
+`SENTINEL_ENVIRONMENTS='["prod","staging"]'` sets which buttons the toggle offers. The Inventory files, Audit, Settings, Features and Dashboards pages are SENTINEL-wide and do not change with the toggle.
+
+## Switching Off in Git vs Features Page
+
+- **In Git (YAML):** Set `enabled: false` and `reason: "..."` on an app, component, node group, signal, or log pattern. A YAML `enabled: false` **cannot** be overridden by an admin in the UI.
+- **In the Features page (Admin):** Admins can toggle or pause any view, collector, job, correlation rule, or inventory item without a Git commit. Every change is audited.
+
+## Pausing for Maintenance
+
+Set `paused_until: 2026-12-01T08:00:00Z` in YAML or use **Pause for...** (1 h, 4 h, 24 h, or custom date) in the Features page. Once the timestamp passes, monitoring resumes automatically.
+
+## Dependency map (how correlation sees the estate)
+
+SENTINEL builds a map from the files you already keep, so problems can be traced from an app down to the server, VIP or NAS behind it:
+
+- An app **has** its components and node groups, and **uses** its `shared:` items.
+- A `server` or `database` component, and every node group, **runs on** its hosts (from YAML or `hosts/<app>.ini`).
+- An `avi_vs` component is **fronted by** the virtual service named in its `hosts`. SENTINEL reads the Avi pool members behind each one every minute and adds **routes to** links from the VIP to those servers. Pool members given as an IP are matched with `ansible_host=` in the hosts files.
+- A `nas_share` component **exports** the path in its `hosts`. The same path in two apps is one export (a leading `FILL:` and a trailing `/` are ignored).
+- Servers **mount** a NAS share when their probe lists `nas_paths`, or when the share names them:
+
+```yaml
+  - id: nas
+    kind: nas_share
+    hosts: ["/vol/bitbucket_shared"]
+    mounted_by: [cluster-emea]   # component or node group ids of this app
+```
+
+NAS capacity comes from `SENTINEL_NAS_REST_URL` by default. A filer that answers SNMP (for example a Windows file server with the SNMP service) can be read over SNMP v2c instead, per share:
+
+```yaml
+  - id: nas
+    kind: nas_share
+    hosts: ["/vol/bitbucket_shared"]   # the export path, as above
+    protocol: snmp
+    filer_host: nas01.corp            # the filer SENTINEL asks (UDP 161, or port:)
+    secret: nas01-snmp-community      # CyberArk: the read-only community
+    volumes: ["D:"]                   # optional: only these drives / mount points; empty = every disk
+```
+
+SNMP gives used and total bytes (HOST-RESOURCES-MIB `hrStorageTable`); latency and IOPS need the REST API.
+
+Anything two or more apps use (a server, a VIP or a NAS export) is treated as shared automatically. Add it to `shared.yaml` only when it needs its own owner or ServiceNow CI. Admins can see the map at `GET /api/inventory/map`.
+
+Discovered links keep their source and when they were last seen. A link not seen for `link_max_age_days` (default 7) is left out of the map and listed as stale. Avi member discovery can be switched off on the Features page (collector `avi_members`). The Avi field names follow the Avi API reference (`/api/virtualservice-inventory` with `config.name`, `/api/pool-inventory/<uuid>` runtime counts, `/api/pool/<uuid>` `servers[].hostname` / `servers[].ip.addr`, `/api/sslkeyandcertificate/<uuid>` `certificate.not_after`); check them once on your controller with `sentinel capture-avi --out <dir>` (validation-test-plan.md, R3).
+
+### Links SENTINEL discovers (Plan 14)
+
+| Link | Source | Needs |
+|---|---|---|
+| server **connects to** server, VIP or IP | probe (`connections: true`, the default) every 5 min; ports in `ignore_ports` (SSH, RDP, WinRM, OTLP) are left out | probe → API 443 |
+| Kubernetes namespace **mounts** NAS export | worker reads PersistentVolumes (NFS and `nfs.csi.k8s.io`) every 15 min | k8s component with `api_url`, `secret`, `cluster_name`, `namespaces` |
+| NAS export **hosted on** shared filer | YAML: the `nas_share` component's `depends_on: [shared/<filer>]` | nothing |
+| Avi VIP **has address** IP | Avi poller (VIP addresses, used to match probe connections) | Avi controller |
+| app **calls** app | traces service graph every 15 min (phase 2) | `tracing.enabled` on both apps |
+
+App-to-app traffic that is not in `depends_on_apps` shows on the Inventory page as **undeclared dependency**; an address that several servers of one app reach but that is in no hosts file shows as **unknown peer**.
+
+Kubernetes component fields used by discovery and correlation:
+
+```yaml
+  - id: k8s
+    kind: k8s_cluster
+    cluster_name: build-emea        # as it appears in events and volume links
+    namespaces: [ci-jenkins]         # this app's namespaces
+    api_url: https://k8s-build.corp:6443
+    secret: k8s-build-reader         # read-only token (get/list persistentvolumes, events)
+```
+
+## Correlation settings (`correlation.yaml`)
+
+`correlation.yaml` sits next to `apps/`, `hosts/` and `shared.yaml` and is reloaded with them. It sets the grouping window, the look-back for ServiceNow and host file changes, which shared things group alerts (`group_on_common`), and the points each piece of evidence gives a root-cause candidate. The example file lists every setting with its default; a missing file means defaults. A file with errors is rejected, the last good values stay, and the error shows on the Inventory page.
+
+A server, VIP, NAS export or shared item with no alert of its own is offered as a **silent suspect** when several alerting apps sit on it. Its score is `shared_suspect x alerting apps x (alerting apps / apps that use it)`, so a server used by exactly the two failing apps scores high and corporate LDAP used by every app scores low. Switch it off on the Features page (correlation rule `shared_suspect`).
+
+Weights can be tuned from operators' verdicts: Settings > Correlation tuning shows, after 20 verdicts, how often each kind of evidence pointed at the real root and the YAML to paste. Once there are 20 verdicts, the confidence on new problems is the measured share of right roots for problems with the same number of reasons.
+
+## Tracing (phase 2, off by default)
+
+```yaml
+tracing:
+  enabled: true                    # off unless set
+  service_name: jenkins-controller # OTEL_SERVICE_NAME; default: the app id
+  services: []                     # other service names this app reports
+  components: [controller-1]       # server components that run the Java agent; empty = all
+  sample_pct: 10                   # share of normal traces kept; errors and slow ones always kept
+  slow_ms: 1000
+```
+
+Then: `sentinel agents render-tracing --app <app> --out <dir>` writes one `<host>.env` per server with the Java agent settings (apply through a change and restart the app), and `sentinel agents render` again so the host agent forwards traces. The gateway adds a traces pipeline only when at least one app has tracing on and the collector switch `traces` is on. The Java agent jar is bundled once its SHA-256 is filled in `deploy/versions.json` (`otel_javaagent`).
+
+## Open issues (Jira and GitHub)
+
+The Open issues view (and the Issues tab on each app) lists each app's open Jira issues and GitHub issues (pull requests left out). Say where they live in the app's YAML:
+
+```yaml
+issues:
+  jira:
+    project: PLAT                # open issues of this project (statusCategory != Done)
+    # or a JQL used as is; it must select open issues only:
+    # jql: 'project = PLAT AND component = Jenkins AND statusCategory != Done ORDER BY priority DESC'
+  github:
+    repos: [platform/jenkins-shared-library, platform/jenkins-config]
+    labels: [bug]                # optional: only issues with all of these labels
+```
+
+The server and token are global settings: `SENTINEL_JIRA_URL` (+ `SENTINEL_JIRA_API` server or cloud, `SENTINEL_JIRA_TOKEN_SECRET`) and `SENTINEL_GITHUB_API_URL` (+ `SENTINEL_GITHUB_TOKEN_SECRET`). The worker job `sync_issues` reads them every 15 minutes, read only. When a read fails, the view keeps the last good list and shows the error. Collector switches `jira` and `github` on the Features page turn a source off.
+
+## Golden journeys (synthetic user checks)
+
+A journey is a short list of steps SENTINEL runs like a user would, on a schedule. Health checks → Journeys shows the last run of each journey, which step failed and, for browser steps, a screenshot. A failed run writes `journey_up = 0`, so alert rules and SLOs (`signal: journey`) can use it. Add them to the app's YAML:
+
+```yaml
+journeys:
+  - name: login-and-build        # a-z, 0-9, - and _
+    every_s: 300                 # how often (60 to 86400 seconds)
+    timeout_s: 120               # the whole journey
+    component: web               # optional: the component it tests (its PROD/STG and switch apply)
+    steps:
+      - name: Sign-in page
+        type: http
+        url: https://jenkins.corp/login
+        expect_status: 200
+      - name: Start smoke build
+        type: jenkins
+        url: https://jenkins.corp
+        job: sentinel-smoke            # a top-level job (for a folder: folder/job/name)
+        secret: sentinel-journey-jenkins     # CyberArk value "user:api-token"
+        wait_for_completion: true
+        expect_result: SUCCESS
+  - name: upload-download
+    steps:
+      - {name: Upload and read back 1 MB, type: upload_download,
+         url: "https://artifactory.corp/artifactory/sentinel-probe/probe.bin",
+         size_bytes: 1048576, secret: sentinel-journey-artifactory}
+```
+
+Step types and their keys:
+
+| type | keys |
+| --- | --- |
+| `http` | `url`, `method` (GET), `expect_status` (200), `secret` |
+| `jenkins` | `url`, `job`, `secret`, `wait_for_completion`, `expect_result`, `max_queue_wait_ms`, `poll_interval_seconds` |
+| `git` | `repo` (clone URL; runs `git ls-remote`), `secret`, `git_bin` |
+| `upload_download` | `url` (PUT, GET back, then DELETE), `size_bytes`, `secret` |
+| `browser` | `url`, `actions`: list of `goto`, `click`, `fill_from_secret: {selector, secret}`, `expect_text` (needs Playwright and Chromium on the SENTINEL VM) |
+
+Every step also takes `timeout_seconds`. A `secret` is a CyberArk name; a value `user:password` is sent as basic auth, any other value as a bearer token. Use a read-only or test account. The worker job `run_journeys` runs each journey when it is due; the collector switch `journeys` on the Features page stops all of them, and an app or component switch stops that one.
+
+## Dynatrace problems (optional)
+
+When `SENTINEL_DYNATRACE_URL` and the API token (scope `problems.read`) are set, the Alerts & on-call page lists Dynatrace's open problems under "From Dynatrace", read every 5 minutes. A problem belongs to an app when it is in one of the app's management zones:
+
+```yaml
+dynatrace:
+  management_zones: ["DevOps - Jenkins"]
+```
+
+Nothing else depends on Dynatrace: SENTINEL keeps working the same when it is off or removed. The collector switch `dynatrace` turns it off.
+
+## Server OS versions and targets
+
+sentinel-probe sends each server's OS (name, release, build) with its package list. Versions & drift counts servers per OS (donut), and flags a server when:
+
+- its OS differs from the one most servers of the same component or node group run (always on), or
+- it differs from a `target_versions` entry with `category: os` (optional; `role` limits it to one role):
+
+```yaml
+target_versions:
+  - {category: os, version: Windows Server 2022}
+  - {category: os, role: database, version: RHEL 9}
+```
+
+OS names are shortened to `Windows Server 2016`, `RHEL 9` and so on; end of support comes from `versions/eol.yaml`.
+
+## Inventory drift
+
+The Inventory page lists where what SENTINEL sees differs from the files (`GET /api/inventory/drift`): Avi pool members that are in no hosts file or only under another app, VIPs with no pool members found, hosts sending agent data that are in no app, listed hosts that never reported or went silent, stale discovered links, and things shared by several apps. Fix the files in Git; the next reload clears the finding.

@@ -1,0 +1,10 @@
+- id: jnk-blocked
+  name: Jenkins blocked queue
+  kind: threshold
+  query: jenkins_blocked_items
+  op: '>'
+  threshold: 10
+  for_s: 300
+  severity: warning
+  scope:
+    app: jenkins

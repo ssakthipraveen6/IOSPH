@@ -1,0 +1,12 @@
+- id: pod_create_failures
+  title: Pod create failures
+  match: "(pods .* is forbidden|FailedCreatePodSandBox|create pod failed)"
+  severity: critical
+  min_count_5m: 1
+  hint: "Argo Workflows controller failed to schedule workflow pod."
+- id: oom_killed
+  title: OOMKilled
+  match: "OOMKilled"
+  severity: critical
+  min_count_5m: 1
+  hint: "Workflow step container exceeded memory limit."

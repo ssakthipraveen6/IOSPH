@@ -1,0 +1,10 @@
+- id: sq-queue
+  name: SonarQube CE queue backed up
+  kind: threshold
+  query: sonarqube_ce_queue
+  op: '>'
+  threshold: 50
+  for_s: 300
+  severity: warning
+  scope:
+    app: sonarqube

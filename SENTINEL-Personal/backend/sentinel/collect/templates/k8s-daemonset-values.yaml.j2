@@ -1,0 +1,100 @@
+mode: daemonset
+image:
+  # Same collector version as the hosts (deploy/versions.json). Point repository at your
+  # internal registry mirror if the cluster cannot pull from Docker Hub.
+  repository: {{ image_repository }}
+  tag: "{{ otel_version }}"
+command:
+  name: otelcol-contrib
+# The ingest token comes from a Kubernetes Secret in the collector's namespace
+# (create it from CyberArk, e.g. with the CyberArk Secrets Provider for Kubernetes).
+extraEnvs:
+  - name: SENTINEL_INGEST_TOKEN
+    valueFrom:
+      secretKeyRef:
+        name: {{ token_secret_name }}
+        key: token
+presets:
+  kubernetesAttributes:
+    enabled: true
+  kubeletMetrics:
+    enabled: true
+  logsCollection:
+    enabled: true
+    includeCollectorLogs: false
+config:
+  receivers:
+    kubeletstats:
+      collection_interval: 60s
+      auth_type: serviceAccount
+      endpoint: "${env:K8S_NODE_NAME}:10250"
+      insecure_skip_verify: true
+      metric_groups: [node, pod, container, volume]
+    filelog:
+      include:
+{% if namespaces %}
+{% for ns in namespaces %}
+        - /var/log/pods/{{ ns }}_*/*/*.log
+{% endfor %}
+{% else %}
+        - /var/log/pods/*/*/*.log
+{% endif %}
+  processors:
+    k8sattributes: {}
+    resource/sentinel:
+      attributes:
+        - key: sentinel.app
+          value: "{{ app or "shared" }}"
+          action: upsert
+        - key: sentinel.component
+          value: "{{ component }}"
+          action: upsert
+        - key: sentinel.env
+          value: "{{ env }}"
+          action: upsert
+  connectors:
+    failover/metrics:
+      priority_levels:
+        - [metrics/vip]
+        - [{% for fb in ingest_fallbacks %}metrics/vm{{ loop.index }}{% if not loop.last %}, {% endif %}{% endfor %}]
+    failover/logs:
+      priority_levels:
+        - [logs/vip]
+        - [{% for fb in ingest_fallbacks %}logs/vm{{ loop.index }}{% if not loop.last %}, {% endif %}{% endfor %}]
+  exporters:
+    otlphttp/vip:
+      endpoint: {{ ingest_vip }}
+      headers:
+        Authorization: "Bearer ${env:SENTINEL_INGEST_TOKEN}"
+{% for fb in ingest_fallbacks %}
+    otlphttp/vm{{ loop.index }}:
+      endpoint: {{ fb }}
+      headers:
+        Authorization: "Bearer ${env:SENTINEL_INGEST_TOKEN}"
+{% endfor %}
+  service:
+    pipelines:
+      metrics:
+        receivers: [kubeletstats]
+        processors: [k8sattributes, resource/sentinel]
+        exporters: [failover/metrics]
+      logs:
+        receivers: [filelog]
+        processors: [k8sattributes, resource/sentinel]
+        exporters: [failover/logs]
+      metrics/vip:
+        receivers: [failover/metrics]
+        exporters: [otlphttp/vip]
+{% for fb in ingest_fallbacks %}
+      metrics/vm{{ loop.index }}:
+        receivers: [failover/metrics]
+        exporters: [otlphttp/vm{{ loop.index }}]
+{% endfor %}
+      logs/vip:
+        receivers: [failover/logs]
+        exporters: [otlphttp/vip]
+{% for fb in ingest_fallbacks %}
+      logs/vm{{ loop.index }}:
+        receivers: [failover/logs]
+        exporters: [otlphttp/vm{{ loop.index }}]
+{% endfor %}

@@ -1,0 +1,55 @@
+schema: 2
+app: demo-bitbucket
+name: Demo Bitbucket
+owner_group: scm-team
+snow_ci: DEMO-CI-BITBUCKET
+region: emea
+category: scm
+pack: bitbucket
+env: stg_demo
+regions: [emea]
+enabled: true
+shared: [demo-nas-emea, demo-pg-core, demo-corp-ldap]
+
+components:
+  - id: app
+    kind: server
+    name: Demo Bitbucket Server
+    owner_group: scm-team
+    snow_ci: DEMO-CI-BB-APP
+    hosts_from: app
+    depends_on: ["demo-bitbucket/db", "shared/demo-nas-emea"]
+    fix_actions: ["demo-bb-gc"]
+  - id: db
+    kind: database
+    name: Demo Bitbucket PostgreSQL
+    owner_group: dba
+    snow_ci: DEMO-CI-BB-DB
+    engine: postgresql
+    hosts_from: db
+    depends_on: ["shared/demo-pg-core"]
+  - id: url
+    kind: url
+    name: Demo Bitbucket UI
+    owner_group: scm-team
+    snow_ci: DEMO-CI-BB-URL
+    hosts: ["https://demo-bitbucket.invalid"]
+    depends_on: ["demo-bitbucket/app"]
+
+fix_actions:
+  - id: demo-bb-gc
+    title: Run Demo Bitbucket GC
+    type: jenkins
+    target: DEMO-bitbucket-gc
+    risk: low
+# Code-level tracing (phase 2). Demo data comes from sentinel/demo/traces.py.
+tracing:
+  enabled: true
+  service_name: demo-bitbucket
+  sample_pct: 10
+issues:
+  jira:
+    project: DEMOSCM
+  github:
+    repos: [demo-org/bitbucket-hooks]
+    labels: [bug]

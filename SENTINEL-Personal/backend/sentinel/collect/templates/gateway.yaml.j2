@@ -1,0 +1,301 @@
+extensions:
+  bearertokenauth:
+{% if ingest_tokens %}
+    tokens:
+{% for tok in ingest_tokens %}
+      - "${env:{{ tok }}}"
+{% endfor %}
+{% else %}
+    token: "${env:SENTINEL_INGEST_TOKEN}"
+{% endif %}
+{% if victoria_auth %}
+  basicauth/vm:
+    client_auth:
+      username: {{ victoria_user }}
+      password: "${env:SENTINEL_VICTORIA_PASSWORD}"
+{% endif %}
+  file_storage/buffer:
+    directory: {{ buffer_dir }}
+    create_directory: true
+    timeout: 10s
+
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+{% if tls_cert and tls_key %}
+        # Agents connect with https://; the bearer token is only ever sent encrypted.
+        tls:
+          cert_file: {{ tls_cert }}
+          key_file: {{ tls_key }}
+          min_version: "1.2"
+{% endif %}
+        auth:
+          authenticator: bearertokenauth
+{% if avi_apps %}
+  syslog/avi:
+    tcp:
+      listen_address: 0.0.0.0:{{ avi_syslog_port }}
+    protocol: rfc5424
+    operators:
+      - type: json_parser
+        parse_from: attributes.message
+        parse_to: attributes.avi
+        on_error: send_quiet
+{% endif %}
+{% for db in databases %}
+{% if db.engine == "postgresql" %}
+  {{ db.receiver_name }}:
+    endpoint: {{ db.endpoint }}
+    username: {{ db.username }}
+    password: "${env:{{ db.env_key }}}"
+    collection_interval: 60s
+{% elif db.engine == "oracle" %}
+  {{ db.receiver_name }}:
+    endpoint: {{ db.endpoint }}
+    service: {{ db.service_name }}
+    username: {{ db.username }}
+    password: "${env:{{ db.env_key }}}"
+    collection_interval: 60s
+{% else %}
+  {{ db.receiver_name }}:
+    server: {{ db.host }}
+    port: {{ db.port }}
+    username: {{ db.username }}
+    password: "${env:{{ db.env_key }}}"
+    collection_interval: 60s
+{% endif %}
+{% if db.queries["items"] %}
+  sqlquery/{{ db.key }}:
+    driver: {{ db.queries.driver }}
+{% if db.engine == "postgresql" %}
+    datasource: "host={{ db.host }} port={{ db.port }} user={{ db.username }} password=${env:{{ db.env_key }}} dbname=postgres sslmode=prefer"
+{% elif db.engine == "oracle" %}
+    datasource: "oracle://{{ db.username }}:${env:{{ db.env_key }}}@{{ db.host }}:{{ db.port }}/{{ db.service_name }}"
+{% else %}
+    datasource: "sqlserver://{{ db.username }}:${env:{{ db.env_key }}}@{{ db.host }}:{{ db.port }}?database=master"
+{% endif %}
+    collection_interval: 300s
+    queries:
+{% for q in db.queries["items"] %}
+      - sql: "{{ q.sql | replace('"', '\\"') }}"
+        metrics:
+          - metric_name: {{ q.metric }}
+            value_column: "{{ q.value_column }}"
+            value_type: double
+{% endfor %}
+{% endif %}
+{% endfor %}
+
+processors:
+  transform/redact:
+    error_mode: ignore
+    log_statements:
+      - context: log
+        statements:
+{% for stmt in redact_statements %}
+          - '{{ stmt | replace("'", "''") }}'
+{% endfor %}
+  memory_limiter:
+    check_interval: 5s
+    limit_mib: 512
+  batch:
+    timeout: 10s
+{% if trace_apps %}
+  # Keep every trace with an error or slower than the lowest slow_ms, and sample_pct percent
+  # of the rest per app. All spans of one trace must reach the same gateway: point each
+  # app's agents at one gateway (the other is the fallback), not round-robin.
+  tail_sampling:
+    decision_wait: 10s
+    num_traces: 50000
+    expected_new_traces_per_sec: 200
+    policies:
+      - name: errors
+        type: status_code
+        status_code:
+          status_codes: [ERROR]
+      - name: slow
+        type: latency
+        latency:
+          threshold_ms: {{ trace_slow_ms }}
+{% for t in trace_apps %}
+      - name: sample-{{ t.key }}
+        type: and
+        and:
+          and_sub_policy:
+            - name: app-{{ t.key }}
+              type: string_attribute
+              string_attribute:
+                key: service.name
+                values: [{% for svc in t.services %}"{{ svc }}"{% if not loop.last %}, {% endif %}{% endfor %}]
+            - name: pct-{{ t.key }}
+              type: probabilistic
+              probabilistic:
+                sampling_percentage: {{ t.sample_pct }}
+{% endfor %}
+{% endif %}
+{% for db in databases %}
+  resource/db_{{ db.key }}:
+    attributes:
+      - key: sentinel.app
+        value: "{{ db.app }}"
+        action: upsert
+      - key: sentinel.component
+        value: "{{ db.component }}"
+        action: upsert
+{% endfor %}
+{% for a in avi_apps %}
+  filter/avi_{{ a.key }}_keep:
+    error_mode: ignore
+    logs:
+      log_record:
+        - 'not ({{ a.vs_match }})'
+        - 'not (attributes["avi"]["response_code"] >= 500 or attributes["avi"]["significant"] == true)'
+  filter/avi_{{ a.key }}_rest:
+    error_mode: ignore
+    logs:
+      log_record:
+        - 'not ({{ a.vs_match }})'
+        - 'attributes["avi"]["response_code"] >= 500 or attributes["avi"]["significant"] == true'
+  probabilistic_sampler/avi_{{ a.key }}:
+    sampling_percentage: {{ a.sample_percent }}
+  resource/avi_{{ a.key }}:
+    attributes:
+      - key: sentinel.app
+        value: {{ a.app }}
+        action: upsert
+      - key: sentinel.source
+        value: avi
+        action: upsert
+{% endfor %}
+
+connectors:
+{% if trace_apps %}
+  # Calls, errors and latency per service and operation, from every span (before sampling).
+  spanmetrics:
+    namespace: traces.span.metrics
+    metrics_flush_interval: 60s
+    histogram:
+      unit: ms
+      explicit:
+        buckets: [5ms, 10ms, 25ms, 50ms, 100ms, 250ms, 500ms, 1s, 2500ms, 5s, 10s]
+  # Who calls whom: the service map and the "calls" links of the dependency map.
+  servicegraph:
+    metrics_flush_interval: 60s
+    latency_histogram_buckets: [10ms, 50ms, 100ms, 250ms, 500ms, 1s, 2500ms, 5s, 10s]
+    store:
+      ttl: 5s
+      max_items: 20000
+  failover/traces:
+    priority_levels:
+{% for ch in clickhouse_nodes %}
+      - [traces/ch{{ loop.index }}]
+{% endfor %}
+    retry_interval: 30s
+{% endif %}
+  failover/logs:
+    priority_levels:
+{% for ch in clickhouse_nodes %}
+      - [logs/ch{{ loop.index }}]
+{% endfor %}
+    retry_interval: 30s
+
+exporters:
+{% for vm in victoria_nodes %}
+  prometheusremotewrite/vm{{ loop.index }}:
+    endpoint: {{ vm }}/api/v1/write
+{% if victoria_auth %}
+    auth:
+      authenticator: basicauth/vm
+{% endif %}
+    # Keep resource attributes (host.name, sentinel.app, sentinel.component ...) as
+    # labels; without this they only reach target_info and every per-host or
+    # per-component query comes back empty.
+    resource_to_telemetry_conversion:
+      enabled: true
+    wal:
+      directory: {{ buffer_dir }}\wal-{{ loop.index }}
+    remote_write_queue:
+      enabled: true
+      queue_size: 10000
+{% endfor %}
+{% for ch in clickhouse_nodes %}
+  clickhouse/ch{{ loop.index }}:
+    endpoint: {{ ch }}
+    username: {{ clickhouse_user }}
+    password: "${env:SENTINEL_CLICKHOUSE_PASSWORD}"
+    database: sentinel
+    logs_table_name: otel_logs
+{% if trace_apps %}
+    traces_table_name: otel_traces
+{% endif %}
+    cluster_name: {{ clickhouse_cluster }}
+    table_engine:
+      name: ReplicatedMergeTree
+    ttl: 720h
+    create_schema: true
+    sending_queue:
+      enabled: true
+      storage: file_storage/buffer
+{% endfor %}
+
+service:
+  telemetry:
+    metrics:
+      readers:
+        - pull:
+            exporter:
+              prometheus:
+                host: 0.0.0.0
+                port: 8888
+  extensions: [bearertokenauth, {% if victoria_auth %}basicauth/vm, {% endif %}file_storage/buffer]
+  pipelines:
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [{% for vm in victoria_nodes %}prometheusremotewrite/vm{{ loop.index }}{% if not loop.last %}, {% endif %}{% endfor %}]
+{% for db in databases %}
+    metrics/db_{{ db.key }}:
+      receivers: [{{ db.receiver_name }}{% if db.queries["items"] %}, sqlquery/{{ db.key }}{% endif %}]
+      processors: [memory_limiter, resource/db_{{ db.key }}, batch]
+      exporters: [{% for vm in victoria_nodes %}prometheusremotewrite/vm{{ loop.index }}{% if not loop.last %}, {% endif %}{% endfor %}]
+{% endfor %}
+    logs:
+      receivers: [otlp]
+      processors: [transform/redact, memory_limiter, batch]
+      exporters: [failover/logs]
+{% for a in avi_apps %}
+    logs/avi_{{ a.key }}_errors:
+      receivers: [syslog/avi]
+      processors: [memory_limiter, filter/avi_{{ a.key }}_keep, transform/redact, resource/avi_{{ a.key }}, batch]
+      exporters: [failover/logs]
+    logs/avi_{{ a.key }}_sampled:
+      receivers: [syslog/avi]
+      processors: [memory_limiter, filter/avi_{{ a.key }}_rest, probabilistic_sampler/avi_{{ a.key }}, transform/redact, resource/avi_{{ a.key }}, batch]
+      exporters: [failover/logs]
+{% endfor %}
+{% if trace_apps %}
+    traces/metrics:
+      receivers: [otlp]
+      processors: [memory_limiter]
+      exporters: [spanmetrics, servicegraph]
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, tail_sampling, batch]
+      exporters: [failover/traces]
+    metrics/traces:
+      receivers: [spanmetrics, servicegraph]
+      processors: [batch]
+      exporters: [{% for vm in victoria_nodes %}prometheusremotewrite/vm{{ loop.index }}{% if not loop.last %}, {% endif %}{% endfor %}]
+{% for ch in clickhouse_nodes %}
+    traces/ch{{ loop.index }}:
+      receivers: [failover/traces]
+      exporters: [clickhouse/ch{{ loop.index }}]
+{% endfor %}
+{% endif %}
+{% for ch in clickhouse_nodes %}
+    logs/ch{{ loop.index }}:
+      receivers: [failover/logs]
+      exporters: [clickhouse/ch{{ loop.index }}]
+{% endfor %}

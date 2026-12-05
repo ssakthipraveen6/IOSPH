@@ -1,0 +1,14 @@
+# Fixed, reviewed monitoring queries run by the gateway's sqlquery receiver.
+# A query that returns no row or NULL produces no point, so the screen shows
+# "not_configured" instead of a made-up 0.
+- metric: db_replication_lag_seconds
+  value_column: lag_seconds
+  # On the primary: the worst replay lag of any standby. NULL when there is no standby.
+  sql: "SELECT EXTRACT(EPOCH FROM MAX(replay_lag)) AS lag_seconds FROM pg_stat_replication HAVING MAX(replay_lag) IS NOT NULL"
+- metric: db_backup_age_hours
+  value_column: age_hours
+  # WAL archiving is the backup signal; NULL when archiving has never run.
+  sql: "SELECT EXTRACT(EPOCH FROM (now() - last_archived_time)) / 3600.0 AS age_hours FROM pg_stat_archiver WHERE last_archived_time IS NOT NULL"
+- metric: postgresql_idle_in_transaction
+  value_column: idle_in_txn
+  sql: "SELECT count(*) AS idle_in_txn FROM pg_stat_activity WHERE state = 'idle in transaction'"

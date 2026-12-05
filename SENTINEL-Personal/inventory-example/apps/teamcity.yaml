@@ -1,0 +1,84 @@
+schema: 2
+app: teamcity
+name: JetBrains TeamCity
+owner_group: devops
+snow_ci: CI-TEAMCITY
+category: ci_cd
+tier: tier1
+regions: [emea]
+enabled: true
+shared: [avi-emea, corp-ldap, pg-core, nas-emea]
+components:
+  - id: url
+    kind: url
+    name: TeamCity Server
+    owner_group: devops
+    region: emea
+    hosts: ["https://teamcity.example.internal"]
+    secret: teamcity-token
+    depends_on: ["teamcity/vip", "shared/avi-emea", "shared/corp-ldap"]
+  - id: vip
+    kind: avi_vs
+    name: JetBrains TeamCity Avi VIP
+    owner_group: network-edge
+    snow_ci: CI-TEAMCITY-VIP
+    region: emea
+    hosts: ["FILL-teamcity-vs"]   # the Avi virtual service name
+    secret: avi-readonly
+    depends_on: ["shared/avi-emea"]
+  - id: db
+    kind: database
+    name: JetBrains TeamCity Database
+    owner_group: dba
+    snow_ci: CI-TEAMCITY-DB
+    region: emea
+    engine: postgresql
+    port: 5432
+    hosts_from: db             # database server in hosts/teamcity.ini
+    secret: teamcity-db-readonly
+    depends_on: ["shared/pg-core"]
+  - id: nas
+    kind: nas_share
+    name: JetBrains TeamCity Shared Storage
+    owner_group: storage
+    snow_ci: CI-TEAMCITY-NAS
+    region: emea
+    hosts: ["FILL:/vol/teamcity_data"]   # the NAS export path (remove "FILL:")
+    depends_on: ["shared/nas-emea"]
+  - id: stg-url
+    kind: url
+    name: JetBrains TeamCity (staging)
+    owner_group: devops
+    snow_ci: CI-TEAMCITY-STG
+    region: emea
+    env: staging
+    hosts: ["https://teamcity-stg.example.internal"]
+node_groups:
+  - id: agents
+    name: TeamCity Build Agents
+    role: build_agent
+    os: windows
+    region: emea
+    expected_count: 100
+    hosts_from: agents
+    discovery: pack
+    owner_group: devops
+  - id: server
+    name: TeamCity Server
+    role: controller
+    os: linux
+    region: emea
+    expected_count: 1
+    hosts_from: server
+    discovery: hosts
+    owner_group: devops
+  - id: stg-nodes
+    name: JetBrains TeamCity Staging Servers
+    role: app_node
+    os: windows
+    region: emea
+    env: staging
+    expected_count: 1
+    hosts_from: stg-nodes
+    discovery: hosts
+    owner_group: devops

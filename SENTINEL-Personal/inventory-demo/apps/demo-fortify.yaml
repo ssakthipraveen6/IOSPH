@@ -1,0 +1,32 @@
+schema: 2
+app: demo-fortify
+name: Demo Fortify
+owner_group: appsec
+snow_ci: DEMO-CI-FORTIFY
+region: emea
+category: security_scanner
+pack: fortify
+env: stg_demo
+regions: [emea]
+enabled: true
+
+components:
+  - id: ssc
+    kind: server
+    name: Demo Fortify SSC
+    owner_group: appsec
+    snow_ci: DEMO-CI-FRT-SSC
+    hosts_from: ssc
+  - id: db
+    kind: database
+    name: Demo Fortify DB
+    owner_group: dba
+    snow_ci: DEMO-CI-FRT-DB
+    engine: sqlserver
+    hosts_from: db
+  - id: url
+    kind: url
+    name: Demo Fortify UI
+    owner_group: appsec
+    snow_ci: DEMO-CI-FRT-URL
+    hosts: ["https://demo-fortify.invalid"]

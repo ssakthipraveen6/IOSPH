@@ -1,0 +1,16 @@
+<service>
+  <id>sentinel-api</id>
+  <name>SENTINEL API and UI</name>
+  <description>SENTINEL FastAPI + React UI HTTPS server</description>
+  <executable>%SENTINEL_HOME%\venv\Scripts\python.exe</executable>
+  <arguments>-m sentinel.launch --env "%SENTINEL_CONFIG_FILE%" api --host 0.0.0.0 --port 8443</arguments>
+  <workingdirectory>%SENTINEL_HOME%\backend</workingdirectory>
+  <logpath>%SENTINEL_LOG_DIR%</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>8</keepFiles>
+  </log>
+  <startmode>Automatic</startmode>
+  <stoptimeout>30 sec</stoptimeout>
+  <onfailure action="restart" delay="5 sec"/>
+</service>

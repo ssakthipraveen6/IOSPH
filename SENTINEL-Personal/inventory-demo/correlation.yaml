@@ -1,0 +1,19 @@
+group_window_minutes: 15
+change_lookback_minutes: 120
+host_change_lookback_minutes: 30
+shared_min_apps: 2
+group_on_common: [host, avi, nas]
+suspect_kinds: [host, avi, nas, shared]
+vip_slow_factor: 2.0
+local_ok_factor: 1.2
+link_max_age_days: 7
+weights:
+  fan_out: 10
+  started_first: 2
+  servicenow_change: 5
+  host_file_change: 4
+  vip_vs_local: 6
+  shared_suspect: 8
+confidence:
+  base: 0.5
+  per_reason: 0.1

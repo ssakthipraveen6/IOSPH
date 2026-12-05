@@ -1,0 +1,64 @@
+schema: 2
+app: aquasec
+name: Aqua Security
+owner_group: secops
+snow_ci: CI-AQUASEC
+category: security_scanner
+tier: tier1
+regions: [emea, apac, amer]
+enabled: true
+shared: [avi-emea, pg-core, ci-build, cd-build]
+components:
+  - id: url
+    kind: url
+    name: Aqua Console
+    owner_group: secops
+    region: emea
+    hosts: ["https://aquasec.example.internal"]
+    secret: aquasec-token
+    depends_on: ["aquasec/vip", "shared/avi-emea", "shared/pg-core"]
+  - id: vip
+    kind: avi_vs
+    name: Aqua Security Avi VIP
+    owner_group: network-edge
+    snow_ci: CI-AQUASEC-VIP
+    region: emea
+    hosts: ["FILL-aquasec-vs"]   # the Avi virtual service name
+    secret: avi-readonly
+    depends_on: ["shared/avi-emea"]
+  - id: db
+    kind: database
+    name: Aqua Security Database
+    owner_group: dba
+    snow_ci: CI-AQUASEC-DB
+    region: emea
+    engine: postgresql
+    port: 5432
+    hosts_from: db             # database server in hosts/aquasec.ini
+    secret: aquasec-db-readonly
+    depends_on: ["shared/pg-core"]
+  - id: stg-url
+    kind: url
+    name: Aqua Security (staging)
+    owner_group: secops
+    snow_ci: CI-AQUASEC-STG
+    region: emea
+    env: staging
+    hosts: ["https://aquasec-stg.example.internal"]
+node_groups:
+  - id: enforcers
+    name: Aqua Enforcers
+    role: enforcer
+    os: linux
+    region: emea
+    expected_count: 0
+    discovery: k8s             # FILL: set expected_count to the replica count
+    owner_group: secops
+
+# Licence: fill in after checking it once against your instance
+# (`sentinel capture-fixtures --app aquasec`). Until then it shows "not configured".
+# endpoints:
+#   licence:
+#     path: /api/v2/licenses
+#     expires_field: data.0.expiration
+#     product: Aqua Enterprise

@@ -1,0 +1,84 @@
+schema: 2
+app: sonarqube
+name: SonarQube Enterprise
+owner_group: devops
+snow_ci: CI-SONARQUBE
+category: quality
+tier: tier1
+regions: [emea]
+enabled: true
+shared: [avi-emea, pg-core, corp-ldap, nas-emea]
+components:
+  - id: url
+    kind: url
+    name: SonarQube Web
+    owner_group: devops
+    region: emea
+    hosts: ["https://sonarqube.example.internal"]
+    secret: sonarqube-token
+    depends_on: ["sonarqube/vip", "shared/avi-emea", "shared/pg-core"]
+  - id: vip
+    kind: avi_vs
+    name: SonarQube Enterprise Avi VIP
+    owner_group: network-edge
+    snow_ci: CI-SONARQUBE-VIP
+    region: emea
+    hosts: ["FILL-sonarqube-vs"]   # the Avi virtual service name
+    secret: avi-readonly
+    depends_on: ["shared/avi-emea"]
+  - id: db
+    kind: database
+    name: SonarQube Enterprise Database
+    owner_group: dba
+    snow_ci: CI-SONARQUBE-DB
+    region: emea
+    engine: postgresql
+    port: 5432
+    hosts_from: db             # database server in hosts/sonarqube.ini
+    secret: sonarqube-db-readonly
+    depends_on: ["shared/pg-core"]
+  - id: nas
+    kind: nas_share
+    name: SonarQube Enterprise Shared Storage
+    owner_group: storage
+    snow_ci: CI-SONARQUBE-NAS
+    region: emea
+    hosts: ["FILL:/vol/sonarqube_data"]   # the NAS export path (remove "FILL:")
+    depends_on: ["shared/nas-emea"]
+  - id: stg-url
+    kind: url
+    name: SonarQube Enterprise (staging)
+    owner_group: devops
+    snow_ci: CI-SONARQUBE-STG
+    region: emea
+    env: staging
+    hosts: ["https://sonarqube-stg.example.internal"]
+node_groups:
+  - id: app-nodes
+    name: SonarQube Nodes
+    role: app_node
+    os: linux
+    region: emea
+    expected_count: 2
+    hosts_from: app-nodes
+    discovery: hosts
+    owner_group: devops
+  - id: search-nodes
+    name: SonarQube Search Nodes
+    role: search_node
+    os: linux
+    region: emea
+    expected_count: 3
+    hosts_from: search-nodes
+    discovery: hosts
+    owner_group: devops
+  - id: stg-nodes
+    name: SonarQube Enterprise Staging Servers
+    role: app_node
+    os: linux
+    region: emea
+    env: staging
+    expected_count: 1
+    hosts_from: stg-nodes
+    discovery: hosts
+    owner_group: devops

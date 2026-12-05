@@ -1,0 +1,19 @@
+{
+  "routes": {
+    "/api/ce/activity_status": {
+      "pending": 2,
+      "inProgress": 1,
+      "failing": 0,
+      "pendingTime": 450
+    },
+    "/api/system/status": {
+      "version": "10.5.1.90531",
+      "status": "UP"
+    },
+    "/api/editions/show_license": {
+      "expiresAt": "2027-05-01T00:00:00+0000",
+      "loc": 500000,
+      "maxLoc": 1000000
+    }
+  }
+}

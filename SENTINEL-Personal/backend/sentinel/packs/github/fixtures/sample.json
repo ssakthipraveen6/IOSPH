@@ -1,0 +1,20 @@
+{
+  "routes": {
+    "/api/v3/enterprise/stats/all": {
+      "repos": {
+        "total_repos": 320
+      },
+      "users": {
+        "total_users": 150
+      }
+    },
+    "/api/v3/meta": {
+      "installed_version": "3.12.2"
+    },
+    "/api/v3/enterprise/settings/license": {
+      "expire_at": "2027-08-15T00:00:00Z",
+      "seats_used": 150,
+      "seats": 200
+    }
+  }
+}

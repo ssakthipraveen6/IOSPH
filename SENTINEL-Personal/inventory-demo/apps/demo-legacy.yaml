@@ -1,0 +1,18 @@
+schema: 2
+app: demo-legacy
+name: Demo Legacy Tool (Disabled)
+owner_group: platform
+snow_ci: DEMO-CI-LEGACY
+region: emea
+category: internal
+env: stg_demo
+enabled: false
+reason: Switched off for demo validation
+
+components:
+  - id: app
+    kind: server
+    name: Demo Legacy Server
+    owner_group: platform
+    snow_ci: DEMO-CI-LEG-APP
+    hosts_from: app

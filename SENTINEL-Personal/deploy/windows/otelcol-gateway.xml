@@ -1,0 +1,16 @@
+<service>
+  <id>otelcol-gateway</id>
+  <name>SENTINEL OTel Gateway</name>
+  <description>OpenTelemetry Collector ingest gateway (secrets from CyberArk, child process only)</description>
+  <executable>%SENTINEL_HOME%\venv\Scripts\python.exe</executable>
+  <arguments>-m sentinel.launch --env "%SENTINEL_CONFIG_FILE%" gateway</arguments>
+  <workingdirectory>%SENTINEL_HOME%\backend</workingdirectory>
+  <startmode>Automatic</startmode>
+  <logpath>%SENTINEL_LOG_DIR%</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>8</keepFiles>
+  </log>
+  <stoptimeout>30 sec</stoptimeout>
+  <onfailure action="restart" delay="10 sec"/>
+</service>

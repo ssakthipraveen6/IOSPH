@@ -1,0 +1,12 @@
+- id: db_errors
+  title: DB errors
+  match: "(SQLException|Unable to acquire JDBC Connection)"
+  severity: critical
+  min_count_5m: 1
+  hint: "Nexus IQ database error."
+- id: ldap_bind_failures
+  title: LDAP bind failures
+  match: "(LDAP.*bind failed|AuthenticationException)"
+  severity: warning
+  min_count_5m: 3
+  hint: "Nexus IQ LDAP authentication failing."

@@ -1,14 +1,29 @@
 # Environment and secrets
 .env
-.env.local
+.env.*
 *.env
+!*.env.example
+!sentinel.dev.env
 
 # Large archives and backups
 *.zip
 *.tar.gz
 *.bak
 
+# Python & test caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+
 # Runtime databases & caches
+*.db
+*.sqlite
+*.sqlite3
 sentinel_db.json
 database/team_rota.json
 .runtime/
@@ -19,9 +34,18 @@ logs/
 *.log
 nas_logs/
 
-# Dependencies & build outputs
+# Dependencies, build & test outputs
 node_modules/
+dist/
+dist-ssr/
 apps/web/dist/
-/dist/
+test-results/
+playwright-report/
+coverage/
+
+# Editor / OS / local scratch
 .tempmediaStorage/
 .vscode/
+.idea/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,722 @@
+"""The worker job list. Collection, health, alert and housekeeping jobs live here;
+the other jobs are in predict_jobs, correlate_jobs and estate_jobs."""
+from datetime import datetime, time as dt_time, timedelta
+import logging
+from pathlib import Path
+import subprocess
+
+from sentinel.alerts.engine import AlertEngine, AlertRow
+from sentinel.alerts.rules import AlertRule, AlertRuleRow
+from sentinel.collect.checks import run_check
+from sentinel.collect.pollers.avi import AviController, poll_avi
+from sentinel.collect.pollers.nas import RestNasClient, SnmpNasClient, poll_nas
+from sentinel.collect.pollers.url import check_url
+from sentinel.health.evaluator import evaluate as evaluate_health
+from sentinel.itsm.models import ChangeRow
+from sentinel.jobs.archive_logs import archive_day
+from sentinel.jobs.backup_status import check_backups
+from sentinel.inventory.graph import DependencyGraph
+from sentinel.maintenance import (
+    CHANGE_ACTIVE_STATES,
+    MaintenanceWindow,
+    MaintenanceWindowRow,
+    active_windows,
+    is_in_maintenance,
+)
+from sentinel.packs.base import pack_for
+from sentinel.reports.render import is_schedule_due, render_report
+from sentinel.secrets import get_secret
+from sentinel.stores.metrics import Sample
+from sentinel.worker import Job, JobContext
+
+from sentinel.jobs.common import _ctx_switches, _mark_not_configured, _tag_comp  # noqa: F401
+from sentinel.jobs.issue_jobs import _sync_dynatrace, _sync_issues, _sync_rota
+from sentinel.jobs.predict_jobs import (  # noqa: F401
+    _pred_signals,
+    _baselines,
+    _anomalies,
+    _change_points,
+    _log_patterns,
+)
+from sentinel.jobs.correlate_jobs import (  # noqa: F401
+    _get_snow,
+    _problem_from_row,
+    _correlate,
+    _sync_changes,
+    _missed_detections,
+    _send_pending_incidents,
+)
+from sentinel.jobs.estate_jobs import (  # noqa: F401
+    _groups,
+    _fleet,
+    _host_changes,
+    _cve_scan,
+    _shared_not_ready,
+    _poll_directory,
+    _gateway_config,
+)
+
+logger = logging.getLogger(__name__)
+
+
+def _poll_avi(ctx: JobContext) -> None:
+    if not ctx.settings.avi_url:
+        return
+    sw = _ctx_switches(ctx)
+    if not sw.is_on("collector", "avi"):
+        return
+    avi_comps = [
+        (cid, comp)
+        for cid, comp in ctx.inventory_store.current.components.items()
+        if comp.kind == "avi_vs" and comp.enabled and sw.is_on("component", cid)
+    ]
+    if not avi_comps:
+        return
+    user = get_secret(ctx.settings.avi_user_secret)
+    pw = get_secret(ctx.settings.avi_password_secret)
+    samples: list[Sample] = []
+    with ctx.make_http() as http:
+        ctrl = AviController(ctx.settings.avi_url, user, pw, http=http)
+        for cid, comp in avi_comps:
+            samples.extend(_tag_comp(poll_avi(comp, ctrl, now=ctx.now, breakers=ctx.breakers), cid))
+        if ctx.engine is not None and sw.is_on("collector", "avi_members"):
+            _discover_avi_members(ctx, ctrl, avi_comps)
+    if samples:
+        ctx.writer.write(samples)
+
+
+def _discover_avi_members(ctx: JobContext, ctrl: AviController, avi_comps: list) -> None:
+    """Record which servers sit behind each Avi virtual service (links for the estate map)."""
+    from sqlalchemy.orm import Session
+
+    from sentinel.collect.pollers.avi import discover_pool_members, vs_addresses, vs_name
+    from sentinel.inventory.depmap import Link, avi_node, host_node
+    from sentinel.inventory.links import record_links
+
+    links: list[Link] = []
+    try:
+        vs_list = ctrl.list_virtual_services()
+    except Exception as exc:
+        logger.warning("Avi pool member discovery: cannot list virtual services: %s", exc)
+        return
+    for cid, comp in avi_comps:
+        try:
+            found = discover_pool_members(comp, ctrl, vs_list)
+        except Exception as exc:  # one bad virtual service must not stop the others
+            logger.warning("Avi pool member discovery failed for %s: %s", cid, exc)
+            continue
+        for vs, members in found.items():
+            links.extend(Link(avi_node(vs), host_node(m), "routes_to", "avi", 1.0, ctx.now) for m in members)
+        # VIP addresses, so probe connections to a VIP map to the virtual service.
+        targets = set(comp.hosts) if comp.hosts else {comp.name}
+        for vs_obj in vs_list:
+            name = vs_name(vs_obj)
+            if name in targets:
+                links.extend(Link(avi_node(name), f"ip:{a}", "has_address", "avi", 1.0, ctx.now) for a in vs_addresses(vs_obj))
+    if links:
+        with Session(ctx.engine) as s:
+            record_links(s, links, ctx.now)
+            s.commit()
+
+def _discover_k8s_volumes(ctx: JobContext) -> None:
+    """Which NAS exports each Kubernetes namespace mounts (links for the dependency map)."""
+    if ctx.engine is None:
+        return
+    from sqlalchemy.orm import Session
+
+    from sentinel.collect.pollers.k8s_volumes import list_persistent_volumes, nfs_volumes, volume_links
+    from sentinel.inventory.links import record_links
+
+
+    sw = _ctx_switches(ctx)
+    if not sw.is_on("collector", "k8s_volumes"):
+        return
+    inv = ctx.inventory_store.current
+    clusters = [
+        (cid, c) for cid, c in inv.components.items()
+        if c.kind == "k8s_cluster" and c.enabled and c.api_url and c.secret and sw.is_on("component", cid)
+    ]
+    if not clusters:
+        _mark_not_configured(ctx, "discover_k8s_volumes")
+        return
+    exports = [h for c in inv.components.values() if c.kind == "nas_share" for h in c.hosts]
+    links = []
+    with ctx.make_http() as http:
+        for cid, comp in clusters:
+            try:
+                pvs = list_persistent_volumes(comp.api_url, get_secret(comp.secret), http)
+            except Exception as exc:  # one cluster down must not stop the others
+                logger.warning("K8s volume discovery failed for %s: %s", cid, exc)
+                continue
+            links += volume_links(comp.cluster_name or cid, nfs_volumes(pvs), exports, ctx.now)
+    if links:
+        with Session(ctx.engine) as s:
+            record_links(s, links, ctx.now)
+            s.commit()
+
+
+def _discover_service_map(ctx: JobContext) -> None:
+    """App-to-app "calls" links from the traces service graph (phase 2 tracing)."""
+    if ctx.engine is None or ctx.metrics is None:
+        return
+    from sqlalchemy.orm import Session
+
+    from sentinel.inventory.links import record_links
+    from sentinel.stores.traces import service_graph_links
+
+    sw = _ctx_switches(ctx)
+    inv = ctx.inventory_store.current
+    if not sw.is_on("collector", "traces") or not any(a.tracing.enabled for a in inv.apps.values()):
+        _mark_not_configured(ctx, "discover_service_map")
+        return
+    links = service_graph_links(ctx.metrics, inv, ctx.now)
+    if links:
+        with Session(ctx.engine) as s:
+            record_links(s, links, ctx.now)
+            s.commit()
+
+
+def _check_urls(ctx: JobContext) -> None:
+    sw = _ctx_switches(ctx)
+    url_comps = [
+        (cid, comp)
+        for cid, comp in ctx.inventory_store.current.components.items()
+        if comp.kind == "url" and comp.enabled and sw.is_on("component", cid)
+    ]
+    if not url_comps:
+        return
+    samples: list[Sample] = []
+    with ctx.make_http() as http:
+        for cid, comp in url_comps:
+            samples.extend(
+                _tag_comp(
+                    check_url(comp, http, ctx.now, breakers=ctx.breakers, transport_probe=ctx.transport_probe),
+                    cid,
+                )
+            )
+    if samples:
+        ctx.writer.write(samples)
+
+def _poll_nas(ctx: JobContext) -> None:
+    """NAS capacity: over SNMP for shares with protocol: snmp, else from SENTINEL_NAS_REST_URL."""
+    sw = _ctx_switches(ctx)
+    if not sw.is_on("collector", "nas"):
+        return
+    nas_comps = [
+        (cid, comp)
+        for cid, comp in ctx.inventory_store.current.components.items()
+        if comp.kind == "nas_share" and comp.enabled and sw.is_on("component", cid)
+        and (comp.protocol == "snmp" or ctx.settings.nas_rest_url)
+    ]
+    if not nas_comps:
+        return
+    samples: list[Sample] = []
+    with ctx.make_http() as http:
+        rest = RestNasClient(ctx.settings.nas_rest_url, http=http) if ctx.settings.nas_rest_url else None
+        for cid, comp in nas_comps:
+            client = rest
+            if comp.protocol == "snmp":
+                try:
+                    community = get_secret(comp.secret) if comp.secret else ""
+                except Exception as exc:  # noqa: BLE001 - one missing secret must not stop the others
+                    logger.warning("NAS %s: SNMP community secret %s not read: %s", cid, comp.secret, exc)
+                    continue
+                client = SnmpNasClient(community=community, host=comp.filer_host, port=comp.port or 161, volumes=comp.volumes)
+            samples.extend(_tag_comp(poll_nas(comp, client, now=ctx.now, breakers=ctx.breakers), cid))
+    if samples:
+        ctx.writer.write(samples)
+
+def _run_checks(ctx: JobContext) -> None:
+    checks_dir = ctx.settings.inventory_dir / "checks"
+    if not checks_dir.exists():
+        return
+    sw = _ctx_switches(ctx)
+    samples: list[Sample] = []
+    for cid, comp in ctx.inventory_store.current.components.items():
+        if comp.kind == "custom_check":
+            if not comp.enabled or not sw.is_on("component", cid) or not sw.is_on("check", cid):
+                continue
+            script = checks_dir / f"{comp.id}.py"
+            if script.exists():
+                res = run_check(comp, script)
+                status_val = {"ok": 1.0, "warning": 0.5, "critical": 0.0}.get(res.status, 0.0)
+                labels = {"sentinel_component": comp.id}
+                samples.append(
+                    Sample(
+                        labels=dict(labels),
+                        value=status_val,
+                        at=ctx.now,
+                        name="custom_check_status",
+                        reason=res.message,
+                    )
+                )
+                samples.append(
+                    Sample(
+                        labels=dict(labels),
+                        value=res.duration_ms,
+                        at=ctx.now,
+                        name="custom_check_duration_ms",
+                    )
+                )
+                for mname, mval in res.metrics.items():
+                    samples.append(
+                        Sample(labels=dict(labels), value=float(mval), at=ctx.now, name=mname)
+                    )
+    if samples:
+        ctx.writer.write(samples)
+
+def _run_journeys(ctx: JobContext) -> None:
+    """Golden journeys from the app YAML files, each on its own interval (every_s)."""
+    from sqlalchemy.orm import Session
+
+    from sentinel.journeys.schedule import run_due
+
+    inv = ctx.inventory_store.current
+    if ctx.engine is None or not any(app.journeys for app in inv.apps.values()):
+        return
+    sw = _ctx_switches(ctx)
+    if not sw.is_on("collector", "journeys"):
+        return
+    with Session(ctx.engine) as s, ctx.make_http() as http:
+        samples = run_due(s, inv, ctx.now, sw.is_on, http, get_secret=get_secret)
+    if samples:
+        ctx.writer.write(samples)
+
+def _active_windows(ctx: JobContext) -> tuple[list[MaintenanceWindow], set[str]]:
+    windows: list[MaintenanceWindow] = []
+    maint_comps: set[str] = set()
+    if ctx.engine is None:
+        return windows, maint_comps
+
+    from sqlalchemy import or_, select
+    from sqlalchemy.orm import Session
+
+    with Session(ctx.engine) as s:
+        active_mw = select(MaintenanceWindowRow).where(
+            MaintenanceWindowRow.start <= ctx.now,
+            or_(MaintenanceWindowRow.end.is_(None), MaintenanceWindowRow.end >= ctx.now),
+        )
+        for row in s.scalars(active_mw).all():
+            windows.append(
+                MaintenanceWindow(
+                    id=row.id,
+                    scope=row.scope or {},
+                    start=row.start,
+                    end=row.end,
+                    reason=row.reason,
+                    created_by=row.created_by,
+                )
+            )
+        # Changes being worked on, or closed within the last 30 minutes. A change
+        # that overruns its planned end keeps holding until it is closed.
+        recent_changes = s.scalars(
+            select(ChangeRow).where(
+                ChangeRow.state.in_(CHANGE_ACTIVE_STATES),
+                or_(ChangeRow.actual_start <= ctx.now, ChangeRow.planned_start <= ctx.now),
+                or_(ChangeRow.closed_at.is_(None), ChangeRow.closed_at >= ctx.now - timedelta(minutes=30)),
+            )
+        ).all()
+        inventory = ctx.inventory_store.current
+        windows = active_windows(
+            ctx.now,
+            inventory=inventory,
+            graph=DependencyGraph(inventory),
+            manual=windows,
+            changes=list(recent_changes),
+        )
+    for cid in ctx.inventory_store.current.components:
+        if is_in_maintenance(cid, windows):
+            maint_comps.add(cid)
+    return windows, maint_comps
+
+def _evaluate_status(ctx: JobContext) -> None:
+    if ctx.metrics is None:
+        return
+    _, maint_comps = _active_windows(ctx)
+    evaluate_health(
+        ctx.inventory_store.current,
+        ctx.metrics,
+        ctx.now,
+        maintenance_components=maint_comps,
+        writer=ctx.writer,
+        switches=_ctx_switches(ctx),
+    )
+
+def builtin_alert_rules(inventory, sw) -> dict[str, AlertRule]:
+    """Rules that come from packs, key signals, the built-in "app down" checks and shared LDAP/SSO."""
+    from sentinel.collect.pollers.directory import directory_alert_rules
+    from sentinel.packs.base import app_down_rules, signal_alert_rules
+
+    rules_by_id: dict[str, AlertRule] = {}
+    for app_id, app_obj in inventory.apps.items():
+        if not app_obj.enabled or not sw.is_on("app", app_id):
+            continue
+        pack = pack_for(app_obj.pack or app_id)
+        for r in pack.default_rules():
+            rules_by_id[r.id] = r
+        signals = pack.key_signals(app_obj)
+        for r in signal_alert_rules(signals, app_obj):
+            rules_by_id[r.id] = r
+        for r in app_down_rules(app_obj, signals):
+            rules_by_id[r.id] = r
+
+    shared_on = {sid: item for sid, item in inventory.shared.items() if item.enabled and sw.is_on("shared", sid)}
+    for r in directory_alert_rules(shared_on):
+        rules_by_id[r.id] = r
+    return rules_by_id
+
+def _alerts(ctx: JobContext) -> None:
+    if ctx.metrics is None:
+        return
+    sw = _ctx_switches(ctx)
+    rules_by_id = builtin_alert_rules(ctx.inventory_store.current, sw)
+
+    if ctx.engine is not None:
+        from sqlalchemy import select
+        from sqlalchemy.orm import Session
+
+        with Session(ctx.engine) as s:
+            for row in s.scalars(select(AlertRuleRow)).all():
+                rules_by_id[row.id] = AlertRule(
+                    id=row.id,
+                    name=row.name,
+                    kind=row.kind,  # type: ignore[arg-type]
+                    query=row.query,
+                    op=row.op,  # type: ignore[arg-type]
+                    threshold=row.threshold,
+                    for_s=row.for_s,
+                    severity=row.severity,  # type: ignore[arg-type]
+                    scope=row.scope or {},
+                    notify=row.notify or [],
+                    all_of=row.all_of or [],
+                )
+
+    windows, _ = _active_windows(ctx)
+    engine = ctx.alert_engine
+    if engine is None:
+        engine = AlertEngine(list(rules_by_id.values()), ctx.metrics, switches=sw)
+        ctx.alert_engine = engine
+    else:
+        engine.rules = list(rules_by_id.values())
+        engine.switches = sw
+    engine.settings = ctx.settings
+    engine.log_store = ctx.log_store
+    engine.set_windows(lambda _now: windows)
+    engine.tick(ctx.now)
+
+    if ctx.engine is not None:
+        from sqlalchemy import select
+        from sqlalchemy.orm import Session
+
+        firing = {a.id: a for a in engine.firing_alerts()}
+        with Session(ctx.engine) as s:
+            for aid, alert in firing.items():
+                existing = s.get(AlertRow, aid)
+                if existing is None:
+                    s.add(
+                        AlertRow(
+                            id=alert.id,
+                            rule_id=alert.rule_id,
+                            component_id=alert.component_id,
+                            started_at=alert.started_at,
+                            ended_at=None,
+                            severity=alert.severity,
+                            last_value=alert.last_value,
+                        )
+                    )
+                else:
+                    existing.last_value = alert.last_value
+            # stg_demo alerts (demo-*) are sample data: the evaluator never closes them.
+            open_rows = s.scalars(
+                select(AlertRow).where(AlertRow.ended_at.is_(None), ~AlertRow.id.like("demo-%"))
+            ).all()
+            for row in open_rows:
+                if row.id not in firing:
+                    row.ended_at = ctx.now
+            s.commit()
+
+def _archive_logs(ctx: JobContext) -> None:
+    if ctx.log_store is None or ctx.settings.archive_dir is None:
+        return
+    day = (ctx.now - timedelta(days=1)).date()
+    archive_day(ctx.log_store, day, Path(ctx.settings.archive_dir))
+
+def _purge_history(ctx: JobContext) -> None:
+    if ctx.engine is None:
+        return
+    from sqlalchemy.orm import Session
+
+    from sentinel.retention import purge_old_history
+
+    with Session(ctx.engine) as s:
+        deleted = purge_old_history(
+            s,
+            ctx.now,
+            ctx.settings.retention_days,
+            ctx.settings.audit_retention_days,
+            ctx.settings.archive_dir,
+        )
+    logger.info("Retention purge: %s", deleted)
+    ctx.writer.write([
+        Sample(labels={"table": table}, value=float(n), at=ctx.now, name="sentinel_retention_deleted_rows")
+        for table, n in deleted.items()
+    ])
+
+def _stuck_runs(ctx: JobContext) -> None:
+    if ctx.engine is None:
+        return
+    from sqlalchemy.orm import Session
+
+    from sentinel.retention import close_stuck_runs
+
+    with Session(ctx.engine) as s:
+        close_stuck_runs(s, ctx.now)
+
+
+def _escalate_alerts(ctx: JobContext) -> None:
+    """Email the secondary on-call person about critical alerts nobody acknowledged in time."""
+    if ctx.engine is None:
+        return
+    from datetime import timedelta as _td
+
+    from sqlalchemy import select
+    from sqlalchemy.orm import Session
+
+    from sentinel.alerts.notify import send_email
+    from sentinel.api.inbox import InboxItem, check_escalations
+    from sentinel.oncall.rota import current_shift
+
+    settings = ctx.settings
+    _, maint_comps = _active_windows(ctx)
+    with Session(ctx.engine) as s:
+        rows = s.scalars(
+            select(AlertRow).where(
+                AlertRow.ended_at.is_(None),
+                AlertRow.severity == "critical",
+                AlertRow.acknowledged_by.is_(None),
+                AlertRow.escalated_at.is_(None),
+                ~AlertRow.id.like("demo-%"),  # never page anyone about stg_demo sample alerts
+            )
+        ).all()
+        rows = [r for r in rows if r.component_id not in maint_comps]
+        if not rows:
+            return
+        shift = current_shift(s, ctx.now, settings.oncall_region)
+        to = shift.secondary if shift and shift.secondary else settings.escalation_email
+        if not to:
+            logger.warning("%d critical alerts need escalation but there is no on-call rota or escalation e-mail", len(rows))
+            return
+        by_id = {r.id: r for r in rows}
+        items = [InboxItem(id=r.id, severity=r.severity, component_id=r.component_id, started_at=r.started_at) for r in rows]
+
+        def _send(item: InboxItem, recipient: str) -> None:
+            row = by_id[item.id]
+            minutes = int((ctx.now - row.started_at).total_seconds() // 60)
+            sent = send_email(
+                settings,
+                f"[SENTINEL] Escalated: critical alert on {row.component_id} not acknowledged",
+                f"Alert {row.rule_id} on {row.component_id} has been critical for {minutes} minutes "
+                f"and nobody has acknowledged it.\n\nAcknowledge it on the Alerts & On-Call page.",
+                [recipient],
+            )
+            if sent:
+                row.escalated_at = ctx.now
+
+        check_escalations(items, ctx.now, to, _send, after=_td(minutes=settings.escalation_after_min))
+        s.commit()
+
+
+def _reload_inventory(ctx: JobContext) -> None:
+    inv_dir = ctx.settings.inventory_dir
+    if (inv_dir / ".git").exists():
+        subprocess.run(["git", "-C", str(inv_dir), "pull", "--ff-only"], check=False, timeout=30)
+    ctx.inventory_store.reload()
+
+def _upsert_pack_fact(session, app_id: str, kind: str, key: str, value: str, detail: dict, now) -> None:
+    import json
+    from sqlalchemy import select
+    from sentinel.packs.facts import PackFactRow
+
+    row = session.scalars(
+        select(PackFactRow).where(PackFactRow.app == app_id, PackFactRow.kind == kind, PackFactRow.key == key)
+    ).first()
+    if row is None:
+        row = PackFactRow(app=app_id, kind=kind, key=key, value=value, detail_json=json.dumps(detail), updated_at=now)
+        session.add(row)
+    else:
+        row.value = value
+        row.detail_json = json.dumps(detail)
+        row.updated_at = now
+
+# When each app's size counts were last read. Counting can page through every repository,
+# so it runs every app_counts_interval_s (15 minutes by default), not every minute.
+_LAST_COUNTS: dict[str, datetime] = {}
+
+
+def _poll_packs(ctx: JobContext) -> None:
+    sw = _ctx_switches(ctx)
+    active_apps = [
+        (app_id, app)
+        for app_id, app in ctx.inventory_store.current.apps.items()
+        if app.enabled and sw.is_on("app", app_id)
+    ]
+    if not active_apps:
+        return
+    samples: list[Sample] = []
+    facts: list[tuple[str, str, str, str, dict]] = []
+    with ctx.make_http() as http:
+        for app_id, app in active_apps:
+            pack = pack_for(app.pack or app_id)
+            from sentinel.packs.endpoints import app_licence, app_version
+
+            try:
+                samples.extend(pack.poll(app, http, get_secret))
+            except Exception as exc:
+                logger.warning("Pack %s poll failed: %s", app_id, exc)
+                # Record the failure so the app's "API unreachable" rule can fire.
+                samples.append(
+                    Sample({"sentinel_app": app_id, "state": "error"}, 0.0, ctx.now, "pack_up", reason=str(exc)[:200])
+                )
+            # Version and licence are read separately so one failing call never hides the other.
+            try:
+                for k, v in app_version(pack, app, http, get_secret).items():
+                    facts.append((app_id, "version", k, v, {"category": "app"}))
+            except Exception as exc:
+                logger.warning("Pack %s version failed: %s", app_id, exc)
+            try:
+                lic = app_licence(pack, app, http, get_secret)
+                if lic is not None:
+                    facts.append(
+                        (
+                            app_id,
+                            "licence",
+                            lic.product,
+                            str(lic.days_left),
+                            {
+                                "seats_used": lic.seats_used,
+                                "seats_total": lic.seats_total,
+                                "source": lic.source,
+                                "expires_at": lic.expires_at.isoformat().replace("+00:00", "Z") if lic.expires_at else None,
+                            },
+                        )
+                    )
+            except Exception as exc:
+                logger.warning("Pack %s licence failed: %s", app_id, exc)
+            last = _LAST_COUNTS.get(app_id)
+            if last is None or (ctx.now - last).total_seconds() >= ctx.settings.app_counts_interval_s:
+                _LAST_COUNTS[app_id] = ctx.now
+                from sentinel.packs.endpoints import app_counts
+
+                try:
+                    for k, v in app_counts(pack, app, http, get_secret).items():
+                        facts.append((app_id, "count", k, str(int(v)), {}))
+                        samples.append(Sample({"sentinel_app": app_id, "kind": k}, float(v), ctx.now, "sentinel_app_count"))
+                except Exception as exc:
+                    logger.warning("Pack %s counts failed: %s", app_id, exc)
+    if samples:
+        ctx.writer.write(samples)
+    if facts and ctx.engine is not None:
+        from sqlalchemy.orm import Session
+
+        with Session(ctx.engine) as s:
+            for app_id, kind, key, val, detail in facts:
+                _upsert_pack_fact(s, app_id, kind, key, val, detail, ctx.now)
+            s.commit()
+
+def _backup_status(ctx: JobContext) -> None:
+    if ctx.settings.archive_dir is None:
+        _mark_not_configured(ctx, "backup_status")
+        return
+    statuses = check_backups(Path(ctx.settings.archive_dir), ctx.now)
+    samples = [
+        Sample(
+            labels={"target": st.name, "sentinel_component": st.component_id},
+            value=1.0 if st.status == "healthy" else 0.0,
+            at=ctx.now,
+            name="backup_ok",
+            reason=st.reason,
+        )
+        for st in statuses
+    ]
+    if samples:
+        ctx.writer.write(samples)
+
+def _reports(ctx: JobContext) -> None:
+    """Render due SLA reports and email them to report_recipients."""
+    from sqlalchemy.orm import Session
+    from sentinel.alerts.notify import send_email
+    from sentinel.api.reports import effective_report_schedules
+
+    recipients = list(ctx.settings.report_recipients or ctx.settings.manager_emails)
+    with Session(ctx.engine) as s:
+        schedules = effective_report_schedules(s, ctx.settings)
+    for sched in schedules:
+        if not is_schedule_due(sched, ctx.now):
+            continue
+        kind = sched.get("kind", "weekly")
+        period = ctx.now.strftime("%Y-%m-%d")
+        sw = _ctx_switches(ctx)
+        active_apps = [
+            app_id
+            for app_id, app in ctx.inventory_store.current.apps.items()
+            if app.enabled and sw.is_on("app", app_id)
+        ]
+        report = render_report(
+            kind,  # type: ignore[arg-type]
+            period,
+            {"metrics": ctx.metrics, "apps": active_apps},
+        )
+        if not recipients:
+            _mark_not_configured(ctx, "reports")
+            continue
+        send_email(
+            ctx.settings,
+            f"SENTINEL {kind} report {period}",
+            f"The SENTINEL {kind} report for {period} is attached.",
+            recipients,
+            attachments=[(f"sentinel-{kind}-{period}.html", report, "text/html")],
+        )
+
+def default_jobs(settings=None) -> list[Job]:
+    """Return the standard worker job list."""
+    jobs = [
+        Job("poll_avi", 60, _poll_avi),
+        Job("check_urls", 60, _check_urls),
+        Job("discover_k8s_volumes", 900, _discover_k8s_volumes),
+        Job("discover_service_map", 900, _discover_service_map),
+        Job("poll_nas", 60, _poll_nas),
+        Job("poll_packs", 60, _poll_packs),
+        Job("groups", 60, _groups),
+        Job("fleet", 60, _fleet),
+        Job("host_changes", 60, _host_changes),
+        Job("cve_scan", 86400, _cve_scan, at_utc=dt_time(2, 0)),
+        Job("poll_directory", 60, _poll_directory),
+        Job("run_checks", 300, _run_checks),
+        Job("run_journeys", 60, _run_journeys, timeout_s=900),
+        Job("evaluate_status", 60, _evaluate_status, phase=1),
+        Job("alerts", 60, _alerts, phase=2),
+        Job("correlate", 60, _correlate, phase=3),
+        Job("sync_changes", 300, _sync_changes),
+        Job("sync_issues", getattr(settings, "issues_sync_interval_s", 900), _sync_issues),
+        Job("sync_rota", getattr(settings, "rota_sync_interval_s", 3600), _sync_rota),
+        Job("sync_dynatrace", getattr(settings, "dynatrace_sync_interval_s", 300), _sync_dynatrace),
+        Job("missed_detections", 86400, _missed_detections, at_utc=dt_time(3, 0)),
+        Job("baselines", 86400, _baselines, at_utc=dt_time(2, 0)),
+        Job("anomalies", 300, _anomalies),
+        Job("change_points", 900, _change_points),
+        Job("log_patterns", 600, _log_patterns),
+        Job("backup_status", 3600, _backup_status),
+        Job("reports", 60, _reports),
+        Job("send_pending_incidents", 120, _send_pending_incidents),
+        Job("archive_logs", 86400, _archive_logs, at_utc=dt_time(0, 15)),
+        Job("purge_history", 86400, _purge_history, at_utc=dt_time(1, 30), timeout_s=1800),
+        Job("stuck_runs", 300, _stuck_runs),
+        Job("escalate_alerts", 60, _escalate_alerts, phase=3),
+        Job("reload_inventory", 60, _reload_inventory),
+        Job("gateway_config", 60, _gateway_config, timeout_s=200, every_node=True),
+    ]
+    if settings is not None and getattr(settings, "demo_env", False):
+        from sentinel.demo.feed import demo_feed
+
+        jobs.append(Job("demo_feed", getattr(settings, "demo_feed_interval_s", 60), demo_feed))
+    return jobs

@@ -1,0 +1,9 @@
+# Runs the postgres backup now (the installer also schedules it nightly as a Windows task).
+# Writes <SENTINEL_ARCHIVE_DIR>\backups\postgres\backup-status.json, read by the backup_status job.
+param([string]$Root = "C:\sentinel")
+$ErrorActionPreference = "Stop"
+Push-Location (Join-Path $Root "current\backend")
+try {
+    & (Join-Path $Root "current\venv\Scripts\python.exe") -m sentinel.cli backup postgres
+    exit $LASTEXITCODE
+} finally { Pop-Location }

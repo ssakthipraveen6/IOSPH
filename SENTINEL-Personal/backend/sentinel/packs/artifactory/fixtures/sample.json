@@ -1,0 +1,20 @@
+{
+  "routes": {
+    "/artifactory/api/storageinfo": {
+      "binariesSummary": {
+        "binariesSize": "10 GB"
+      },
+      "fileStoreSummary": {
+        "usedSpace": "50%",
+        "totalSpace": "100 GB"
+      }
+    },
+    "/artifactory/api/system/version": {
+      "version": "7.77.5"
+    },
+    "/artifactory/api/system/license": {
+      "validThrough": "2027-06-01",
+      "type": "Enterprise"
+    }
+  }
+}

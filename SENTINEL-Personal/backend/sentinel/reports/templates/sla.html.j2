@@ -1,0 +1,18 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>SENTINEL {{ kind|title }} Report</title></head>
+<body>
+  <h1>SENTINEL {{ kind|title }} Report — {{ period }}</h1>
+  {% if metrics_unavailable %}
+  <p>Metrics store: Data unavailable</p>
+  {% endif %}
+  <table>
+    <thead><tr><th>App</th><th>Availability</th><th>p95 vs prior</th><th>Disabled (h)</th></tr></thead>
+    <tbody>
+      {% for r in rows %}
+      <tr><td>{{ r.app }}</td><td>{{ r.availability }}</td><td>{{ r.p95_delta }}</td><td>{{ r.disabled_hours }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</body>
+</html>

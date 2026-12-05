@@ -1,0 +1,24 @@
+{
+  "routes": {
+    "/app/rest/buildQueue": {
+      "count": 4
+    },
+    "/app/rest/agents": {
+      "agent": [
+        {
+          "connected": true
+        },
+        {
+          "connected": false
+        }
+      ]
+    },
+    "/app/rest/server": {
+      "version": "2024.03"
+    },
+    "/app/rest/server/licensingData": {
+      "maxAgents": 50,
+      "agentsLeft": 10
+    }
+  }
+}

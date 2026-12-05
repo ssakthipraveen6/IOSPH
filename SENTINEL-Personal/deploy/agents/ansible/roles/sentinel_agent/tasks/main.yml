@@ -1,0 +1,140 @@
+---
+# Install or upgrade the SENTINEL agent (otelcol-contrib + sentinel-probe) on one host.
+# The previous version is kept in {{ agent_home }}/prev; any failure rolls this host back.
+
+- name: Read the ingest token from CyberArk once per run (rollout machine)
+  ansible.builtin.uri:
+    url: "{{ ccp_url }}/AIMWebService/api/Accounts?AppID={{ ccp_app_id | urlencode }}&Safe={{ ccp_safe | urlencode }}&Object={{ ccp_object | urlencode }}"
+    client_cert: "{{ ccp_client_cert }}"
+    client_key: "{{ ccp_client_key }}"
+    ca_path: "{{ sentinel_ca_bundle }}"
+    return_content: true
+  register: ccp_token
+  delegate_to: localhost
+  run_once: true
+  become: false
+  no_log: true
+  when: ccp_url | length > 0
+
+- name: Host has its CyberArk client certificate (the collector reads its token with it)
+  ansible.builtin.stat:
+    path: "{{ host_ccp_client_cert }}"
+  register: host_cert
+  failed_when: not host_cert.stat.exists
+
+- name: Rendered configs exist for this host
+  ansible.builtin.stat:
+    path: "{{ rendered_dir }}/{{ inventory_hostname }}/collector.yaml"
+  delegate_to: localhost
+  become: false
+  register: rendered
+  failed_when: not rendered.stat.exists
+
+- name: Service account
+  ansible.builtin.user:
+    name: "{{ agent_user }}"
+    system: true
+    shell: /sbin/nologin
+    create_home: false
+
+- name: Agent folders
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: "{{ agent_user }}"
+    mode: "0750"
+  loop:
+    - "{{ agent_home }}"
+    - "{{ agent_home }}/current"
+    - "{{ agent_home }}/prev"
+    - /var/lib/sentinel-otel
+    - /var/lib/sentinel-probe
+
+- name: Keep the running version for rollback
+  ansible.builtin.shell: |
+    set -e
+    if [ -f "{{ agent_home }}/current/otelcol-contrib.rpm" ]; then
+      rm -rf "{{ agent_home }}/prev"
+      cp -a "{{ agent_home }}/current" "{{ agent_home }}/prev"
+    fi
+  args:
+    executable: /bin/bash
+  changed_when: true
+
+- name: Upgrade, and roll this host back on any failure
+  block:
+    - name: Copy the agent bundle (RPM and probe)
+      ansible.builtin.copy:
+        src: "{{ bundle_dir }}/{{ item }}"
+        dest: "{{ agent_home }}/current/{{ item }}"
+        mode: "0644"
+      loop:
+        - otelcol-contrib.rpm
+        - sentinel-probe.pyz
+
+    - name: Copy this host's rendered configs
+      ansible.builtin.copy:
+        src: "{{ rendered_dir }}/{{ inventory_hostname }}/{{ item }}"
+        dest: "{{ agent_home }}/current/{{ item }}"
+        owner: root
+        group: "{{ agent_user }}"
+        mode: "0640"
+      loop:
+        - collector.yaml
+        - probe.json
+
+    - name: Install otelcol-contrib from the bundle (offline)
+      ansible.builtin.command:
+        cmd: rpm -Uvh --replacepkgs --oldpackage {{ agent_home }}/current/otelcol-contrib.rpm
+      changed_when: true
+
+    - name: The RPM's own service is not used (SENTINEL runs it through the probe launcher)
+      ansible.builtin.systemd:
+        name: otelcol-contrib
+        state: stopped
+        enabled: false
+      failed_when: false
+
+    - name: Install the systemd units
+      ansible.builtin.template:
+        src: "{{ item }}.j2"
+        dest: "/etc/systemd/system/{{ item }}"
+        mode: "0644"
+      loop:
+        - sentinel-otelcol.service
+        - sentinel-probe.service
+
+    - name: Start the agent
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        state: restarted
+        enabled: true
+        daemon_reload: true
+      loop:
+        - sentinel-otelcol
+        - sentinel-probe
+
+    - name: Wait until SENTINEL sees this host reporting
+      ansible.builtin.uri:
+        url: "{{ sentinel_url }}/api/ingest/fleet-state/{{ inventory_hostname }}"
+        headers:
+          Authorization: "Bearer {{ ccp_token.json.Content }}"
+        ca_path: "{{ sentinel_ca_bundle }}"
+        return_content: true
+      register: fleet_state
+      until: fleet_state.json is defined and fleet_state.json.state == "reporting"
+      retries: "{{ report_wait_retries }}"
+      delay: "{{ report_wait_delay }}"
+      delegate_to: localhost
+      become: false
+      no_log: true
+      when: ccp_url | length > 0
+
+  rescue:
+    - name: Roll this host back to the previous version
+      ansible.builtin.include_tasks: rollback.yml
+
+    - name: Stop the wave
+      ansible.builtin.fail:
+        msg: "{{ inventory_hostname }} did not come back as reporting; it was rolled back and the wave stops here."

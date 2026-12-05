@@ -1,0 +1,20 @@
+---
+# Paths on the build/rollout machine
+bundle_dir: /opt/sentinel-bundle/agent-linux      # from build-bundle.ps1: agent-linux/
+rendered_dir: /opt/sentinel-bundle/rendered       # from: sentinel agents render --os linux --out <dir> --hosts ...
+# SENTINEL API (for the "wait until reporting" check)
+sentinel_url: https://sentinel.example.internal
+sentinel_ca_bundle: /etc/pki/tls/certs/ca-bundle.crt
+# CyberArk CCP: the rollout machine reads the ingest token once per run (no_log).
+ccp_url: ""
+ccp_app_id: ""
+ccp_safe: ""
+ccp_object: SENTINEL-INGEST-TOKEN
+ccp_client_cert: /etc/sentinel-rollout/ccp-client.pem
+ccp_client_key: /etc/sentinel-rollout/ccp-client.key
+# On each host
+agent_home: /opt/sentinel-agent
+agent_user: sentinel-agent
+host_ccp_client_cert: /etc/sentinel-agent/ccp-client.pem
+report_wait_retries: 30
+report_wait_delay: 10

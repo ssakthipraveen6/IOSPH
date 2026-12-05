@@ -1,0 +1,15 @@
+{
+  "routes": {
+    "/status": {
+      "state": "RUNNING"
+    },
+    "/rest/api/1.0/application-properties": {
+      "version": "8.9.10"
+    },
+    "/rest/api/1.0/admin/license": {
+      "daysLeft": 120,
+      "currentNumberOfUsers": 45,
+      "maximumNumberOfUsers": 100
+    }
+  }
+}

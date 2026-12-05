@@ -1,0 +1,260 @@
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Any, Literal
+import uuid
+
+from sqlalchemy import Text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from sentinel.alerts.notify import send as default_send
+from sentinel.alerts.rules import AlertRule
+from sentinel.db import Base, UtcDateTime
+from sentinel.maintenance import MaintenanceWindow, is_in_maintenance
+from sentinel.stores.metrics import StoreUnavailable
+
+
+@dataclass
+class Alert:
+    """Firing or resolved alert instance."""
+
+    id: str
+    rule_id: str
+    component_id: str
+    started_at: datetime
+    ended_at: datetime | None
+    severity: Literal["warning", "critical"]
+    last_value: float | None = None
+    flapping: bool = False
+
+
+class AlertRow(Base):
+    """PostgreSQL storage for alert history."""
+
+    __tablename__ = "alerts"
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    rule_id: Mapped[str] = mapped_column(Text, nullable=False)
+    component_id: Mapped[str] = mapped_column(Text, nullable=False)
+    started_at: Mapped[datetime] = mapped_column(UtcDateTime(), nullable=False, index=True)
+    ended_at: Mapped[datetime | None] = mapped_column(UtcDateTime(), nullable=True, index=True)
+    severity: Mapped[str] = mapped_column(Text, nullable=False)
+    last_value: Mapped[float | None] = mapped_column(nullable=True)
+    acknowledged_by: Mapped[str | None] = mapped_column(Text, nullable=True)
+    acknowledged_at: Mapped[datetime | None] = mapped_column(UtcDateTime(), nullable=True)
+    escalated_at: Mapped[datetime | None] = mapped_column(UtcDateTime(), nullable=True)
+
+
+@dataclass
+class _RuleState:
+    phase: Literal["ok", "pending", "firing", "resolving"] = "ok"
+    pending_since: datetime | None = None
+    resolving_since: datetime | None = None
+    alert: Alert | None = None
+    transitions: list[datetime] = None  # type: ignore[assignment]
+    flapping_notified: bool = False
+
+    def __post_init__(self):
+        if self.transitions is None:
+            self.transitions = []
+
+
+def _compare(val: float, op: str, threshold: float) -> bool:
+    if op == ">":
+        return val > threshold
+    if op == ">=":
+        return val >= threshold
+    if op == "<":
+        return val < threshold
+    return val <= threshold
+
+
+class AlertEngine:
+    """Evaluates alert rules every 60s with pending/resolving/flapping state machine."""
+
+    def __init__(
+        self,
+        rules: list[AlertRule],
+        metrics: Any,
+        windows_fn: Callable[[datetime], list[MaintenanceWindow]] | None = None,
+        send_fn: Callable[[Alert, list[str]], None] | None = None,
+        resolving_s: int = 300,
+        switches: Any = None,
+    ) -> None:
+        self.rules = rules
+        self.metrics = metrics
+        self._windows_fn = windows_fn or (lambda _now: [])
+        self.settings: Any = None
+        self.log_store: Any = None
+        self._now: datetime | None = None
+        self._send_fn = send_fn or (lambda alert, recips: default_send(alert, recips, settings=self.settings))
+        self._resolving_s = resolving_s
+        self.switches = switches
+        self._states: dict[tuple[str, str], _RuleState] = {}
+
+    def _rule_enabled(self, rule: AlertRule) -> bool:
+        if self.switches is None:
+            return True
+        scope = rule.scope or {}
+        for kind in ("app", "component", "group", "signal", "log_pattern", "check", "shared"):
+            val = scope.get(kind)
+            if val and not self.switches.is_on(kind, str(val)):
+                return False
+        return True
+
+    def set_windows(self, windows_fn: Callable[[datetime], list[MaintenanceWindow]]) -> None:
+        """Replace the maintenance-window source used to suppress paging."""
+        self._windows_fn = windows_fn
+
+    def firing_alerts(self) -> list[Alert]:
+        return [
+            st.alert
+            for st in self._states.values()
+            if st.phase in ("firing", "resolving") and st.alert is not None
+        ]
+
+    def _eval_rule_condition(self, rule: AlertRule, firing_rule_ids: set[str]) -> tuple[bool, float | None]:
+        if rule.kind == "composite":
+            ok = bool(rule.all_of) and all(rid in firing_rule_ids for rid in rule.all_of)
+            return ok, 1.0 if ok else 0.0
+
+        if rule.kind == "log":
+            return self._eval_log_rule(rule)
+
+        try:
+            samples = self.metrics.instant(rule.query)
+        except StoreUnavailable:
+            samples = []
+
+        if rule.kind == "absence":
+            return (len(samples) == 0), None
+
+        if not samples:
+            return False, None
+        val = samples[0].value
+        return _compare(val, rule.op, rule.threshold), val
+
+    def _eval_log_rule(self, rule: AlertRule) -> tuple[bool, float | None]:
+        """Count log lines matching the rule's text in the last 5 minutes and compare with the threshold."""
+        from datetime import timedelta
+
+        from sentinel.stores.logs import LogQuery
+
+        store = getattr(self, "log_store", None)
+        now = getattr(self, "_now", None)
+        if store is None or now is None:
+            return False, None
+        q = LogQuery(
+            start=now - timedelta(minutes=5),
+            end=now,
+            app=rule.scope.get("app"),
+            component=rule.scope.get("component"),
+            min_level=rule.scope.get("level"),
+            text=rule.query or None,
+            limit=1000,
+        )
+        try:
+            count = float(len(store.search(q)))
+        except Exception:
+            return False, None
+        return _compare(count, rule.op, rule.threshold), count
+
+    def tick(self, now: datetime) -> None:
+        self._now = now
+        windows = self._windows_fn(now)
+        active_rules = [r for r in self.rules if self._rule_enabled(r)]
+        non_composite = [r for r in active_rules if r.kind != "composite"]
+        composite = [r for r in active_rules if r.kind == "composite"]
+
+        for rule in non_composite:
+            self._step_rule(rule, now, windows, set())
+
+        firing_ids = {a.rule_id for a in self.firing_alerts()}
+        for rule in composite:
+            self._step_rule(rule, now, windows, firing_ids)
+
+    def _step_rule(
+        self,
+        rule: AlertRule,
+        now: datetime,
+        windows: list[MaintenanceWindow],
+        firing_ids: set[str],
+    ) -> None:
+        shared_id = rule.scope.get("shared")
+        comp_id = rule.scope.get("component") or rule.scope.get("app") or (f"shared/{shared_id}" if shared_id else "global")
+        key = (rule.id, comp_id)
+        st = self._states.setdefault(key, _RuleState())
+        cond, val = self._eval_rule_condition(rule, firing_ids)
+
+        in_maint = is_in_maintenance(comp_id, windows)
+
+        if st.phase == "ok":
+            if cond:
+                if rule.for_s <= 0:
+                    self._fire(st, rule, comp_id, now, val, in_maint)
+                else:
+                    st.phase = "pending"
+                    st.pending_since = now
+        elif st.phase == "pending":
+            if not cond:
+                st.phase = "ok"
+                st.pending_since = None
+            elif st.pending_since and (now - st.pending_since).total_seconds() >= rule.for_s:
+                self._fire(st, rule, comp_id, now, val, in_maint)
+        elif st.phase == "firing":
+            if st.alert:
+                st.alert.last_value = val
+            if not cond:
+                st.phase = "resolving"
+                st.resolving_since = now
+        elif st.phase == "resolving":
+            if cond:
+                st.phase = "firing"
+                st.resolving_since = None
+            else:
+                quiet_needed = 1800 if (st.alert and st.alert.flapping) else self._resolving_s
+                if st.resolving_since and (now - st.resolving_since).total_seconds() >= quiet_needed:
+                    if st.alert:
+                        st.alert.ended_at = now
+                        st.transitions.append(now)
+                        if not in_maint and not st.alert.flapping:
+                            self._send_fn(st.alert, rule.notify)
+                    st.phase = "ok"
+                    st.alert = None
+                    st.resolving_since = None
+
+    def _fire(
+        self,
+        st: _RuleState,
+        rule: AlertRule,
+        comp_id: str,
+        now: datetime,
+        val: float | None,
+        in_maint: bool,
+    ) -> None:
+        cutoff = now - timedelta(hours=1)
+        st.transitions = [t for t in st.transitions if t >= cutoff]
+        st.transitions.append(now)
+        is_flapping = len(st.transitions) >= 4
+
+        alert = Alert(
+            id=str(uuid.uuid4()),
+            rule_id=rule.id,
+            component_id=comp_id,
+            started_at=now,
+            ended_at=None,
+            severity=rule.severity,
+            last_value=val,
+            flapping=is_flapping,
+        )
+        st.phase = "firing"
+        st.pending_since = None
+        st.alert = alert
+
+        if not in_maint:
+            if is_flapping:
+                if not st.flapping_notified:
+                    st.flapping_notified = True
+                    self._send_fn(alert, rule.notify)
+            else:
+                self._send_fn(alert, rule.notify)

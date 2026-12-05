@@ -1,0 +1,9 @@
+{
+  "routes": {
+    "/ssc/api/v1/cloud/system/health": {
+      "data": {
+        "status": "UP"
+      }
+    }
+  }
+}

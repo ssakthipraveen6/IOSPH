@@ -1,0 +1,32 @@
+<!-- Standalone ClickHouse Keeper on the small coordinator VM. Rendered by install-rhel.sh. -->
+<clickhouse>
+  <logger>
+    <level>information</level>
+    <log>/var/log/clickhouse-keeper/clickhouse-keeper.log</log>
+    <errorlog>/var/log/clickhouse-keeper/clickhouse-keeper.err.log</errorlog>
+    <size>100M</size>
+    <count>5</count>
+  </logger>
+  <listen_host>::</listen_host>
+  <openSSL>
+    <server>
+      <certificateFile>/etc/clickhouse-keeper/certs/server.crt</certificateFile>
+      <privateKeyFile>/etc/clickhouse-keeper/certs/server.key</privateKeyFile>
+      <caConfig>/etc/clickhouse-keeper/certs/ca.crt</caConfig>
+      <verificationMode>relaxed</verificationMode>
+    </server>
+  </openSSL>
+  <keeper_server>
+    <tcp_port_secure>9281</tcp_port_secure>
+    <server_id>1</server_id>
+    <log_storage_path>/var/lib/clickhouse-keeper/coordination/log</log_storage_path>
+    <snapshot_storage_path>/var/lib/clickhouse-keeper/coordination/snapshots</snapshot_storage_path>
+    <raft_configuration>
+      <server>
+        <id>1</id>
+        <hostname>${KEEPER_HOST}</hostname>
+        <port>9234</port>
+      </server>
+    </raft_configuration>
+  </keeper_server>
+</clickhouse>

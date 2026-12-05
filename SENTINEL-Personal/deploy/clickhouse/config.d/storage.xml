@@ -1,0 +1,14 @@
+<clickhouse>
+  <storage_configuration>
+    <disks>
+      <default/>
+      <nas>
+        <type>local</type>
+        <path>/mnt/sentinel-nas/backups/clickhouse/</path>
+      </nas>
+    </disks>
+  </storage_configuration>
+  <backups>
+    <allowed_disk>nas</allowed_disk>
+  </backups>
+</clickhouse>

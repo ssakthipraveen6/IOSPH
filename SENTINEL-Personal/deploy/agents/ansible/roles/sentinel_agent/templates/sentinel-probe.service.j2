@@ -1,0 +1,18 @@
+[Unit]
+Description=SENTINEL host probe
+After=sentinel-otelcol.service
+
+[Service]
+User={{ agent_user }}
+WorkingDirectory=/var/lib/sentinel-probe
+ExecStart=/usr/bin/python3 {{ agent_home }}/current/sentinel-probe.pyz run --config {{ agent_home }}/current/probe.json
+Restart=always
+RestartSec=10
+CPUQuota=5%
+# Read-only access to watched config files for change tracking.
+AmbientCapabilities=CAP_DAC_READ_SEARCH
+MemoryMax=100M
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

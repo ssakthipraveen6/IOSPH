@@ -1,0 +1,8 @@
+---
+- name: Roll out SENTINEL agent and probe offline
+  hosts: targets
+  become: true
+  serial: "{{ wave_serial | default('10%') }}"
+  max_fail_percentage: 0
+  roles:
+    - sentinel_agent

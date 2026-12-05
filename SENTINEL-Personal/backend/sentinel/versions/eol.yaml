@@ -1,0 +1,7 @@
+os:
+  Windows Server 2012: 2023-10-10
+  Windows Server 2016: 2027-01-12
+  Windows Server 2022: 2031-10-14
+database:
+  PostgreSQL 12: 2024-11-14
+  PostgreSQL 16: 2028-11-09

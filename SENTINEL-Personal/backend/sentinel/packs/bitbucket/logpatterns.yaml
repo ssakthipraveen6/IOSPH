@@ -1,0 +1,24 @@
+- id: hosting_ticket_exhausted
+  title: Hosting ticket exhausted
+  match: "(HostingTicketsExhausted|No hosting tickets available)"
+  severity: critical
+  min_count_5m: 1
+  hint: "Concurrent git clone/fetch operations saturated hosting tickets."
+- id: db_pool_exhausted
+  title: DB pool exhausted
+  match: "(HikariPool.*Connection is not available|Unable to acquire JDBC Connection)"
+  severity: critical
+  min_count_5m: 1
+  hint: "PostgreSQL connection pool exhausted."
+- id: mirror_sync_failure
+  title: Mirror sync failure
+  match: "(Mirror.*sync.*failed|Upstream.*synchronization failed)"
+  severity: warning
+  min_count_5m: 2
+  hint: "Smart Mirror unable to sync with primary."
+- id: git_process_timeout
+  title: Git process timeout
+  match: "(git.*timed out|ProcessTimeoutException)"
+  severity: warning
+  min_count_5m: 2
+  hint: "Long-running git command exceeded timeout."

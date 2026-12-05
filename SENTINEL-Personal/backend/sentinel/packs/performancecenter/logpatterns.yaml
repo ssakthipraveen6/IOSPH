@@ -1,0 +1,12 @@
+- id: controller_errors
+  title: Controller errors
+  match: "(LoadRunner.*Error|Controller.*disconnected)"
+  severity: warning
+  min_count_5m: 2
+  hint: "Performance Center controller reported test execution error."
+- id: licence_errors
+  title: Licence errors
+  match: "(Vuser.*license|License.*exceeded)"
+  severity: critical
+  min_count_5m: 1
+  hint: "Performance Center virtual user licence limit or expiry error."

@@ -1,0 +1,42 @@
+schema: 2
+app: demo-teamcity
+name: Demo TeamCity
+owner_group: devops-platform
+snow_ci: DEMO-CI-TEAMCITY
+region: amer
+category: ci_cd
+pack: teamcity
+env: stg_demo
+regions: [amer]
+enabled: true
+
+components:
+  - id: server
+    kind: server
+    name: Demo TeamCity Server
+    owner_group: devops-platform
+    snow_ci: DEMO-CI-TC-SRV
+    hosts_from: server
+  - id: db
+    kind: database
+    name: Demo TeamCity DB
+    owner_group: dba
+    snow_ci: DEMO-CI-TC-DB
+    engine: postgresql
+    hosts_from: db
+  - id: url
+    kind: url
+    name: Demo TeamCity UI
+    owner_group: devops-platform
+    snow_ci: DEMO-CI-TC-URL
+    hosts: ["https://demo-teamcity.invalid"]
+
+node_groups:
+  - id: agents
+    name: Demo TeamCity Agents
+    role: build_agent
+    os: windows
+    expected_count: 10
+    discovery: hosts
+    hosts_from: agents
+    owner_group: devops-platform

@@ -1,0 +1,32 @@
+schema: 2
+app: demo-nexusiq
+name: Demo Nexus IQ
+owner_group: appsec
+snow_ci: DEMO-CI-NEXUSIQ
+region: emea
+category: security_scanner
+pack: nexusiq
+env: stg_demo
+regions: [emea]
+enabled: true
+
+components:
+  - id: vip
+    kind: avi_vs
+    name: Demo Quality Tools Avi VIP
+    owner_group: netops
+    snow_ci: DEMO-CI-NIQ-VIP
+    hosts: ["demo-quality-vs"]
+    depends_on: ["shared/demo-avi-emea"]
+  - id: server
+    kind: server
+    name: Demo Nexus IQ Server
+    owner_group: appsec
+    snow_ci: DEMO-CI-NIQ-SRV
+    hosts_from: server
+  - id: url
+    kind: url
+    name: Demo Nexus IQ UI
+    owner_group: appsec
+    snow_ci: DEMO-CI-NIQ-URL
+    hosts: ["https://demo-nexusiq.invalid"]

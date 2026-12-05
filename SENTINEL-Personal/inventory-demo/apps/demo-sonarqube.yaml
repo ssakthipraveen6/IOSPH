@@ -1,0 +1,40 @@
+schema: 2
+app: demo-sonarqube
+name: Demo SonarQube
+owner_group: quality
+snow_ci: DEMO-CI-SONARQUBE
+region: emea
+category: quality
+pack: sonarqube
+env: stg_demo
+regions: [emea]
+enabled: true
+shared: [demo-corp-ldap]
+
+components:
+  - id: vip
+    kind: avi_vs
+    name: Demo Quality Tools Avi VIP
+    owner_group: netops
+    snow_ci: DEMO-CI-SQ-VIP
+    hosts: ["demo-quality-vs"]
+    depends_on: ["shared/demo-avi-emea"]
+  - id: app
+    kind: server
+    name: Demo SonarQube Server
+    owner_group: quality
+    snow_ci: DEMO-CI-SQ-APP
+    hosts_from: app
+  - id: db
+    kind: database
+    name: Demo SonarQube DB
+    owner_group: dba
+    snow_ci: DEMO-CI-SQ-DB
+    engine: postgresql
+    hosts_from: db
+  - id: url
+    kind: url
+    name: Demo SonarQube UI
+    owner_group: quality
+    snow_ci: DEMO-CI-SQ-URL
+    hosts: ["https://demo-sonarqube.invalid"]

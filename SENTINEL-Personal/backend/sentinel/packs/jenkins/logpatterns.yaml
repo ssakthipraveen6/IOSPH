@@ -1,0 +1,36 @@
+- id: oom
+  title: OutOfMemoryError
+  match: "OutOfMemoryError"
+  severity: critical
+  min_count_5m: 1
+  hint: "Controller or agent JVM heap exhausted."
+- id: too_many_open_files
+  title: Too many open files
+  match: "Too many open files"
+  severity: critical
+  min_count_5m: 1
+  hint: "OS file descriptor limit reached."
+- id: agent_disconnects
+  title: Agent disconnects
+  match: "(Connection was broken|Agent .* went offline|ChannelClosedException)"
+  severity: warning
+  min_count_5m: 3
+  hint: "Build agents dropping remoting connection."
+- id: plugin_load_failures
+  title: Plugin load failures
+  match: "(Failed to load plugin|PluginException)"
+  severity: critical
+  min_count_5m: 1
+  hint: "Plugin dependency or version mismatch on startup."
+- id: ldap_bind_failures
+  title: LDAP bind failures
+  match: "(LDAP.*bind failed|InvalidCredentialsException)"
+  severity: warning
+  min_count_5m: 3
+  hint: "Active Directory / LDAP authentication failing."
+- id: licence_warnings
+  title: Licence warnings
+  match: "(license.*expir|CloudBees.*license)"
+  severity: warning
+  min_count_5m: 1
+  hint: "CloudBees Jenkins licence approaching expiry or seat limit."

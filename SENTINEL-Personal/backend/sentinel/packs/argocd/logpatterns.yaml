@@ -1,0 +1,12 @@
+- id: reconcile_errors
+  title: Reconcile errors
+  match: "(level=error.*reconcil|ComparisonError|SyncError)"
+  severity: warning
+  min_count_5m: 2
+  hint: "Argo CD application controller failed to reconcile manifest."
+- id: repo_fetch_failures
+  title: Repo fetch failures
+  match: "(rpc error.*repo-server|failed to fetch.*git)"
+  severity: critical
+  min_count_5m: 1
+  hint: "Argo CD repo-server unable to clone or fetch Git repository."

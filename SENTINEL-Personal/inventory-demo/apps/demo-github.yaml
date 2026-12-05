@@ -1,0 +1,35 @@
+schema: 2
+app: demo-github
+name: Demo GitHub Enterprise
+owner_group: scm-team
+snow_ci: DEMO-CI-GITHUB
+region: apac
+category: scm
+pack: github
+env: stg_demo
+regions: [apac]
+enabled: true
+
+components:
+  - id: vip
+    kind: avi_vs
+    name: Demo GitHub Avi VIP
+    owner_group: netops
+    snow_ci: DEMO-CI-GH-VIP
+    hosts: ["demo-github-vs"]
+    depends_on: ["shared/demo-avi-emea"]
+  - id: server
+    kind: server
+    name: Demo GitHub Appliance
+    owner_group: scm-team
+    snow_ci: DEMO-CI-GH-SRV
+    hosts_from: server
+  - id: url
+    kind: url
+    name: Demo GitHub UI
+    owner_group: scm-team
+    snow_ci: DEMO-CI-GH-URL
+    hosts: ["https://demo-github.invalid"]
+issues:
+  github:
+    repos: [demo-org/ghe-actions-runners, demo-org/ghe-config]

@@ -1,0 +1,130 @@
+schema: 2
+app: artifactory
+name: JFrog Artifactory & Xray
+owner_group: devops
+snow_ci: CI-ARTIFACTORY
+category: artifact_repository
+tier: tier1
+regions: [emea, apac, amer]
+enabled: true
+shared: [avi-emea, avi-apac, avi-amer, nas-emea, nas-apac, pg-core]
+components:
+  - id: url
+    kind: url
+    name: Artifactory Edge
+    owner_group: devops
+    region: emea
+    hosts: ["https://artifactory.example.internal"]
+    secret: artifactory-token
+    depends_on: ["artifactory/vip", "shared/avi-emea", "shared/pg-core", "shared/nas-emea"]
+  - id: stg-url
+    kind: url
+    name: Artifactory Staging Web UI
+    owner_group: devops-platform
+    snow_ci: CI-ART-STG-URL-01
+    region: emea
+    env: staging
+    hosts: ["https://artifactory-stg.example.internal"]
+  - id: vip
+    kind: avi_vs
+    name: JFrog Artifactory & Xray Avi VIP
+    owner_group: network-edge
+    snow_ci: CI-ARTIFACTORY-VIP
+    region: emea
+    hosts: ["FILL-artifactory-vs"]   # the Avi virtual service name
+    secret: avi-readonly
+    depends_on: ["shared/avi-emea"]
+  - id: db
+    kind: database
+    name: JFrog Artifactory & Xray Database
+    owner_group: dba
+    snow_ci: CI-ARTIFACTORY-DB
+    region: emea
+    engine: postgresql
+    port: 5432
+    hosts_from: db             # database server in hosts/artifactory.ini
+    secret: artifactory-db-readonly
+    depends_on: ["shared/pg-core"]
+  - id: nas
+    kind: nas_share
+    name: JFrog Artifactory & Xray Shared Storage
+    owner_group: storage
+    snow_ci: CI-ARTIFACTORY-NAS
+    region: emea
+    hosts: ["FILL:/vol/artifactory_filestore"]   # the NAS export path (remove "FILL:")
+    depends_on: ["shared/nas-emea"]
+
+node_groups:
+  - id: app-emea
+    name: Artifactory HA EMEA
+    role: app_node
+    os: linux
+    region: emea
+    expected_count: 4
+    hosts_from: app-emea
+    discovery: pack
+    owner_group: devops
+  - id: app-apac
+    name: Artifactory HA APAC
+    role: app_node
+    os: linux
+    region: apac
+    expected_count: 2
+    hosts_from: app-apac
+    discovery: pack
+    owner_group: devops
+  - id: app-amer
+    name: Artifactory HA AMER
+    role: app_node
+    os: linux
+    region: amer
+    expected_count: 2
+    hosts_from: app-amer
+    discovery: pack
+    owner_group: devops
+  - id: xray-emea
+    name: Xray EMEA
+    role: xray_node
+    os: linux
+    region: emea
+    expected_count: 2
+    hosts_from: xray-emea
+    discovery: pack
+    owner_group: devops
+  - id: xray-apac
+    name: Xray APAC
+    role: xray_node
+    os: linux
+    region: apac
+    expected_count: 2
+    hosts_from: xray-apac
+    discovery: pack
+    owner_group: devops
+  - id: xray-amer
+    name: Xray AMER
+    role: xray_node
+    os: linux
+    region: amer
+    expected_count: 2
+    hosts_from: xray-amer
+    discovery: pack
+    owner_group: devops
+  - id: jump
+    name: Artifactory Jump Server
+    role: jump_server
+    os: linux
+    region: emea
+    expected_count: 1
+    hosts_from: jump
+    discovery: hosts
+    owner_group: devops
+  - id: stg-nodes
+    name: JFrog Artifactory & Xray Staging Servers
+    role: app_node
+    os: linux
+    region: emea
+    env: staging
+    expected_count: 2
+    hosts_from: stg-nodes
+    discovery: hosts
+    owner_group: devops

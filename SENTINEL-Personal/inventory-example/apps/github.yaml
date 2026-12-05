@@ -1,0 +1,64 @@
+schema: 2
+app: github
+name: GitHub Enterprise Server
+owner_group: devops
+snow_ci: CI-GHES
+category: scm
+tier: tier1
+regions: [emea, amer]
+enabled: true
+shared: [avi-emea, avi-amer, corp-sso, nas-emea]
+components:
+  - id: url
+    kind: url
+    name: GHES Primary
+    owner_group: devops
+    region: emea
+    hosts: ["https://github.example.internal"]
+    secret: github-token
+    depends_on: ["github/vip", "shared/avi-emea", "shared/corp-sso"]
+  - id: vip
+    kind: avi_vs
+    name: GitHub Enterprise Server Avi VIP
+    owner_group: network-edge
+    snow_ci: CI-GITHUB-VIP
+    region: emea
+    hosts: ["FILL-github-vs"]   # the Avi virtual service name
+    secret: avi-readonly
+    depends_on: ["shared/avi-emea"]
+  - id: nas
+    kind: nas_share
+    name: GitHub Enterprise Server Shared Storage
+    owner_group: storage
+    snow_ci: CI-GITHUB-NAS
+    region: emea
+    hosts: ["FILL:/vol/ghes_backup"]   # the NAS export path (remove "FILL:")
+    depends_on: ["shared/nas-emea"]
+  - id: stg-url
+    kind: url
+    name: GitHub Enterprise Server (staging)
+    owner_group: devops
+    snow_ci: CI-GITHUB-STG
+    region: emea
+    env: staging
+    hosts: ["https://github-stg.example.internal"]
+node_groups:
+  - id: cluster
+    name: GHES Appliances
+    role: app_node
+    os: linux
+    region: emea
+    expected_count: 2
+    hosts_from: cluster
+    discovery: hosts
+    owner_group: devops
+  - id: stg-nodes
+    name: GitHub Enterprise Server Staging Servers
+    role: app_node
+    os: linux
+    region: emea
+    env: staging
+    expected_count: 1
+    hosts_from: stg-nodes
+    discovery: hosts
+    owner_group: devops

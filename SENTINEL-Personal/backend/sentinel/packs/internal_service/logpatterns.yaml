@@ -1,0 +1,18 @@
+- id: error_rate
+  title: ERROR log rate
+  match: "\\bERROR\\b"
+  severity: warning
+  min_count_5m: 10
+  hint: "Elevated ERROR log volume in service."
+- id: stack_traces
+  title: Stack traces
+  match: "(Traceback \\(most recent call last\\)|Exception in thread|NullPointerException)"
+  severity: warning
+  min_count_5m: 3
+  hint: "Unhandled exception / stack trace in service logs."
+- id: pod_oom_killed
+  title: Pod OOMKilled
+  match: "OOMKilled"
+  severity: critical
+  min_count_5m: 1
+  hint: "Service pod terminated due to out-of-memory."

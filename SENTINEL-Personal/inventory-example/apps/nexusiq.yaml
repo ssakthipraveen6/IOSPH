@@ -1,0 +1,75 @@
+schema: 2
+app: nexusiq
+name: Sonatype Nexus IQ
+owner_group: secops
+snow_ci: CI-NEXUSIQ
+category: security_scanner
+tier: tier2
+regions: [emea]
+enabled: true
+shared: [avi-emea, corp-ldap, pg-core, nas-emea]
+components:
+  - id: url
+    kind: url
+    name: Nexus IQ Server
+    owner_group: secops
+    region: emea
+    hosts: ["https://nexusiq.example.internal"]
+    secret: nexusiq-token
+    depends_on: ["nexusiq/vip", "shared/avi-emea"]
+  - id: vip
+    kind: avi_vs
+    name: Sonatype Nexus IQ Avi VIP
+    owner_group: network-edge
+    snow_ci: CI-NEXUSIQ-VIP
+    region: emea
+    hosts: ["FILL-nexusiq-vs"]   # the Avi virtual service name
+    secret: avi-readonly
+    depends_on: ["shared/avi-emea"]
+  - id: db
+    kind: database
+    name: Sonatype Nexus IQ Database
+    owner_group: dba
+    snow_ci: CI-NEXUSIQ-DB
+    region: emea
+    engine: postgresql
+    port: 5432
+    hosts_from: db             # database server in hosts/nexusiq.ini
+    secret: nexusiq-db-readonly
+    depends_on: ["shared/pg-core"]
+  - id: nas
+    kind: nas_share
+    name: Sonatype Nexus IQ Shared Storage
+    owner_group: storage
+    snow_ci: CI-NEXUSIQ-NAS
+    region: emea
+    hosts: ["FILL:/vol/nexusiq_work"]   # the NAS export path (remove "FILL:")
+    depends_on: ["shared/nas-emea"]
+  - id: stg-url
+    kind: url
+    name: Sonatype Nexus IQ (staging)
+    owner_group: secops
+    snow_ci: CI-NEXUSIQ-STG
+    region: emea
+    env: staging
+    hosts: ["https://nexusiq-stg.example.internal"]
+node_groups:
+  - id: app-nodes
+    name: Nexus IQ Nodes
+    role: app_node
+    os: linux
+    region: emea
+    expected_count: 2
+    hosts_from: app-nodes
+    discovery: hosts
+    owner_group: secops
+  - id: stg-nodes
+    name: Sonatype Nexus IQ Staging Servers
+    role: app_node
+    os: linux
+    region: emea
+    env: staging
+    expected_count: 1
+    hosts_from: stg-nodes
+    discovery: hosts
+    owner_group: secops

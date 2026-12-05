@@ -1,0 +1,18 @@
+- id: agent_disconnects
+  title: Agent disconnects
+  match: "(Agent .* disconnected|Unregistering agent)"
+  severity: warning
+  min_count_5m: 3
+  hint: "TeamCity build agents disconnecting from server."
+- id: db_errors
+  title: DB errors
+  match: "(SQLServerException|PSQLException|Database.*connection failed)"
+  severity: critical
+  min_count_5m: 1
+  hint: "TeamCity database error."
+- id: disk_space_warnings
+  title: Disk space warnings
+  match: "(Low disk space|Not enough free disk space)"
+  severity: warning
+  min_count_5m: 1
+  hint: "Server or agent disk space running low."

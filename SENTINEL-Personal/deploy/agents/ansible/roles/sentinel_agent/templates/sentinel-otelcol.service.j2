@@ -1,0 +1,18 @@
+[Unit]
+Description=SENTINEL agent collector (otelcol-contrib, token from CyberArk)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User={{ agent_user }}
+# The probe launcher reads the ingest token from CyberArk and passes it to the
+# collector in its environment only; it is never written to disk.
+ExecStart=/usr/bin/python3 {{ agent_home }}/current/sentinel-probe.pyz launch-collector --config {{ agent_home }}/current/probe.json --otelcol /usr/bin/otelcol-contrib --collector-config {{ agent_home }}/current/collector.yaml
+Restart=always
+RestartSec=10
+AmbientCapabilities=CAP_DAC_READ_SEARCH
+SupplementaryGroups=systemd-journal adm
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

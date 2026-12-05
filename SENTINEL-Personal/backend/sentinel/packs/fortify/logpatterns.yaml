@@ -1,0 +1,12 @@
+- id: scan_failures
+  title: Scan failures
+  match: "(ScanCentral.*failed|Job.*FAILED)"
+  severity: warning
+  min_count_5m: 2
+  hint: "Fortify ScanCentral scan job failed."
+- id: licence_errors
+  title: Licence errors
+  match: "(Fortify.*license.*error|License.*expired)"
+  severity: critical
+  min_count_5m: 1
+  hint: "Fortify SSC licence invalid or expired."

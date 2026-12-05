@@ -1,0 +1,153 @@
+"""Estate-wide overview API (GET /api/estate)."""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any
+
+from fastapi import APIRouter, Depends, Request
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from sentinel.api.cache import cached_view
+from sentinel.envscope import request_scope
+from sentinel.auth.roles import Role, SessionUser, require_role
+from sentinel.correlate.engine import ProblemRow
+from sentinel.db import get_session
+from sentinel.health.groups import evaluate_group_health
+from sentinel.health.rollup import CODE_TO_STATUS, ComponentState, apply_switches, app_status
+from sentinel.packs.base import pack_for
+from sentinel.packs.facts import PackFactRow
+from sentinel.stores.metrics import MetricsClient, StoreUnavailable, call_instant_by_name
+from sentinel.switches import switches_for_request
+
+router = APIRouter(prefix="/api/estate", tags=["estate"])
+
+_CODE_TO_STATUS = CODE_TO_STATUS
+
+
+@router.get("")
+@cached_view(15.0)
+def get_estate(
+    request: Request,
+    _user: SessionUser = Depends(require_role(Role.viewer)),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    inv = request.app.state.inventory_store.current
+    metrics: MetricsClient = request.app.state.metrics
+    sw = switches_for_request(request)
+    now = datetime.now(timezone.utc)
+
+    # Single query across all apps
+    comp_states: dict[str, ComponentState] = {}
+    group_online: dict[tuple[str, str], int] = {}
+    try:
+        by_name = call_instant_by_name(metrics, ["sentinel_component_status", "sentinel_group_members"])
+        for s in by_name.get("sentinel_component_status", []):
+            cid = s.labels.get("sentinel_component")
+            if cid:
+                st = _CODE_TO_STATUS.get(int(s.value), "no_data")
+                comp_states[cid] = ComponentState(component_id=cid, status=st, last_seen=s.at)
+        for s in by_name.get("sentinel_group_members", []):
+            app_id = s.labels.get("sentinel_app")
+            grp_id = s.labels.get("group")
+            if app_id and grp_id and s.labels.get("state") in ("online", "busy", "idle"):
+                key = (app_id, grp_id)
+                group_online[key] = group_online.get(key, 0) + int(s.value)
+    except StoreUnavailable:
+        pass
+
+    comp_states = apply_switches(comp_states, inv, sw)
+
+    # Open problems from DB
+    open_problems_by_app: dict[str, int] = {}
+    problems_by_priority = {"P1": 0, "P2": 0, "P3": 0, "P4": 0}
+    scope = request_scope(request)
+    for prob in session.scalars(select(ProblemRow).where(ProblemRow.status == "open")).all():
+        if not scope.has_problem(prob.root, prob.affected_components):
+            continue
+        prio = "P1" if len(prob.affected_apps) > 1 else "P2"
+        problems_by_priority[prio] += 1
+        for app_ref in prob.affected_apps:
+            aid = app_ref.split(":", 1)[1] if ":" in app_ref else app_ref
+            open_problems_by_app[aid] = open_problems_by_app.get(aid, 0) + 1
+
+    # Next expiry per app from PackFactRow
+    next_expiry_by_app: dict[str, int] = {}
+    for fact in session.scalars(select(PackFactRow).where(PackFactRow.kind.in_(["licence", "cert"]))).all():
+        if not scope.has_home_app(fact.app):
+            continue
+        try:
+            days = int(fact.value)
+        except (TypeError, ValueError):
+            continue
+        prev = next_expiry_by_app.get(fact.app)
+        if prev is None or days < prev:
+            next_expiry_by_app[fact.app] = days
+
+    apps_out: list[dict[str, Any]] = []
+    total_servers = 0
+    total_agents_online = 0
+    total_agents_expected = 0
+
+    for app_id, app in sorted(inv.apps.items()):
+        health = app_status(app_id, comp_states, inv, switches=sw)
+        for comp in app.components:
+            if comp.kind == "server":
+                total_servers += max(1, len(comp.hosts))
+
+        groups_out: list[dict[str, Any]] = []
+        for grp in app.node_groups:
+            if not grp.enabled or not sw.is_on("group", f"{app_id}/{grp.id}"):
+                # Shown as switched off; not counted in the agent totals.
+                groups_out.append(
+                    {"id": grp.id, "name": grp.name, "expected": grp.expected_count, "online": None, "status": "disabled"}
+                )
+                continue
+            online = group_online.get((app_id, grp.id))
+            gh = evaluate_group_health(grp.expected_count, online, grp.warn_below_pct, grp.crit_below_pct)
+            total_agents_expected += grp.expected_count
+            if online is not None:
+                total_agents_online += online
+            groups_out.append(
+                {
+                    "id": grp.id,
+                    "name": grp.name,
+                    "expected": grp.expected_count,
+                    "online": online,
+                    "status": gh.status,
+                }
+            )
+
+        pack = pack_for(app.pack or app_id)
+        pinned = [
+            {"id": s.id, "title": s.title, "status": "no_data" if health.status != "disabled" else "disabled"}
+            for s in pack.key_signals(app)
+            if s.pinned and sw.is_on("signal", f"{app_id}/{s.id}")
+        ][:3]
+
+        apps_out.append(
+            {
+                "app": app_id,
+                "name": app.name,
+                "category": app.category,
+                "regions": list(app.regions) or ([app.region] if app.region else []),
+                "status": health.status,
+                "components": health.counts,
+                "node_groups": groups_out,
+                "pinned_signals": pinned,
+                "open_problems": open_problems_by_app.get(app_id, 0),
+                "next_expiry_days": next_expiry_by_app.get(app_id),
+            }
+        )
+
+    return {
+        "generated_at": now.isoformat(),
+        "totals": {
+            "apps": len(inv.apps),
+            "servers": total_servers,
+            "agents_online": total_agents_online,
+            "agents_expected": total_agents_expected,
+            "problems_by_priority": problems_by_priority,
+        },
+        "apps": apps_out,
+    }

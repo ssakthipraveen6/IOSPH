@@ -1,0 +1,12 @@
+- id: replication_failure
+  title: Replication failure
+  match: "(ghe-repl.*failed|replication.*error)"
+  severity: critical
+  min_count_5m: 1
+  hint: "GHES high-availability / geo replication error."
+- id: mysql_errors
+  title: MySQL errors
+  match: "(Mysql2::Error|MySQL server has gone away)"
+  severity: critical
+  min_count_5m: 1
+  hint: "GHES MySQL database error."

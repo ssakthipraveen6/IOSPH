@@ -1,0 +1,146 @@
+schema: 2
+app: demo-jenkins
+name: Demo Jenkins
+owner_group: devops-platform
+snow_ci: DEMO-CI-JENKINS
+region: emea
+category: ci_cd
+pack: jenkins
+env: stg_demo
+regions: [emea, apac]
+enabled: true
+depends_on_apps:
+  - demo-artifactory
+shared: [demo-avi-emea, demo-nas-emea, demo-pg-core, demo-k8s-build, demo-corp-ldap]
+
+components:
+  - id: vip
+    kind: avi_vs
+    name: Demo Jenkins Avi VIP
+    owner_group: netops
+    snow_ci: DEMO-CI-JNK-VIP
+    region: emea
+    hosts: ["demo-jenkins-vs"]
+    depends_on: ["shared/demo-avi-emea"]
+  - id: oc
+    kind: server
+    name: Demo Jenkins Operations Center
+    owner_group: devops-platform
+    snow_ci: DEMO-CI-JNK-OC
+    role: operations_center
+    region: emea
+    hosts_from: oc
+    depends_on: ["demo-jenkins/db", "demo-jenkins/nas"]
+  - id: controller-1
+    kind: server
+    name: Demo Jenkins Controller 1
+    owner_group: devops-platform
+    snow_ci: DEMO-CI-JNK-CTL-1
+    role: controller
+    region: emea
+    hosts_from: controller-1
+    depends_on: ["demo-jenkins/db", "demo-jenkins/nas"]
+    fix_actions: ["demo-restart-ctl"]
+  - id: controller-2
+    kind: server
+    name: Demo Jenkins Controller 2
+    owner_group: devops-platform
+    snow_ci: DEMO-CI-JNK-CTL-2
+    role: controller
+    region: apac
+    hosts_from: controller-2
+    depends_on: ["demo-jenkins/db", "demo-jenkins/nas"]
+    fix_actions: ["demo-restart-ctl"]
+  - id: controller-3
+    kind: server
+    name: Demo Jenkins Controller 3
+    owner_group: devops-platform
+    snow_ci: DEMO-CI-JNK-CTL-3
+    role: controller
+    region: emea
+    hosts_from: controller-3
+    depends_on: ["demo-jenkins/db", "demo-jenkins/nas"]
+  - id: db
+    kind: database
+    name: Demo Jenkins PostgreSQL
+    owner_group: dba
+    snow_ci: DEMO-CI-JNK-DB
+    engine: postgresql
+    region: emea
+    hosts_from: db
+    depends_on: ["shared/demo-pg-core"]
+  - id: nas
+    kind: nas_share
+    name: Demo Jenkins Shared Storage
+    owner_group: storage
+    snow_ci: DEMO-CI-JNK-NAS
+    region: emea
+    hosts: ["/vol/demo_jenkins"]
+    mounted_by: ["controller-1", "controller-2"]
+    depends_on: ["shared/demo-nas-emea"]
+  - id: url
+    kind: url
+    name: Demo Jenkins Web UI
+    owner_group: devops-platform
+    snow_ci: DEMO-CI-JNK-URL
+    region: emea
+    hosts: ["https://demo-jenkins.invalid"]
+    depends_on: ["demo-jenkins/vip", "demo-jenkins/controller-1"]
+  - id: k8s
+    kind: k8s_cluster
+    name: Demo Jenkins Build Cluster
+    owner_group: platform
+    snow_ci: DEMO-CI-JNK-K8S
+    region: emea
+    cluster_name: demo-k8s-build
+    namespaces: [ci-jenkins]
+    depends_on: ["shared/demo-k8s-build"]
+  - id: oc-check
+    kind: custom_check
+    name: Demo Jenkins OC Heartbeat
+    owner_group: devops-platform
+    snow_ci: DEMO-CI-JNK-CHK
+    region: emea
+
+node_groups:
+  - id: win-build
+    name: Demo Windows Build Agents
+    role: build_agent
+    os: windows
+    region: emea
+    expected_count: 20
+    discovery: hosts
+    hosts_from: win-build
+    warn_below_pct: 90
+    crit_below_pct: 75
+    owner_group: devops-platform
+  - id: linux-build
+    name: Demo Linux Build Agents
+    role: build_agent
+    os: linux
+    region: emea
+    expected_count: 20
+    discovery: hosts
+    hosts_from: linux-build
+    warn_below_pct: 90
+    crit_below_pct: 75
+    owner_group: devops-platform
+
+fix_actions:
+  - id: demo-restart-ctl
+    title: Restart Demo Jenkins Controller
+    type: jenkins
+    target: DEMO-restart-controller
+    risk: low
+# Code-level tracing (phase 2). Demo data comes from sentinel/demo/traces.py.
+tracing:
+  enabled: true
+  service_name: demo-jenkins-controller
+  components: [controller-1]
+  sample_pct: 10
+# Open issues view: Jira project and GitHub repositories of this app.
+issues:
+  jira:
+    project: DEMOJNK
+  github:
+    repos: [demo-org/jenkins-shared-library]

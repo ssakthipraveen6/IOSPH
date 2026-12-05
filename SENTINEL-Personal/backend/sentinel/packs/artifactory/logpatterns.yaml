@@ -1,0 +1,24 @@
+- id: binary_store_errors
+  title: Binary store errors
+  match: "(BinaryProviderException|Failed to save binary)"
+  severity: critical
+  min_count_5m: 1
+  hint: "Filestore / NAS write or read failure."
+- id: db_pool_exhausted
+  title: DB pool exhausted
+  match: "(Cannot get a connection, pool error|HikariPool.*Connection is not available)"
+  severity: critical
+  min_count_5m: 1
+  hint: "Artifactory database connection pool exhausted."
+- id: replication_failure
+  title: Replication failure
+  match: "(Replication.*failed|Push replication error)"
+  severity: warning
+  min_count_5m: 2
+  hint: "Repository replication to remote site failed."
+- id: xray_db_errors
+  title: Xray DB errors
+  match: "(xray.*postgres|pq: .*connection|Xray.*database error)"
+  severity: warning
+  min_count_5m: 2
+  hint: "JFrog Xray database connectivity or query error."

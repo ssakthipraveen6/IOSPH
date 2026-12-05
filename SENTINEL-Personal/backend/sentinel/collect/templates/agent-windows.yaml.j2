@@ -1,0 +1,192 @@
+extensions:
+  file_storage/buffer:
+    directory: C:\ProgramData\sentinel-otel\buffer
+    create_directory: true
+    timeout: 10s
+    compaction:
+      on_start: true
+
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 127.0.0.1:4318
+  hostmetrics:
+    collection_interval: 60s
+    scrapers:
+      # Utilization metrics are off by default in hostmetrics; the Hosts screens need them.
+      cpu:
+        metrics:
+          system.cpu.utilization:
+            enabled: true
+      memory:
+        metrics:
+          system.memory.utilization:
+            enabled: true
+      disk: {}
+      filesystem:
+        metrics:
+          system.filesystem.utilization:
+            enabled: true
+      network: {}
+      processes: {}
+      process:
+        mute_process_name_error: true
+  windowseventlog/application:
+    channel: Application
+  windowseventlog/system:
+    channel: System
+  windowsperfcounters/services:
+    collection_interval: 60s
+    perfcounters:
+      - object: Process
+        instances: ["*"]
+        counters:
+          - name: "% Processor Time"
+{% for path in file_paths %}
+  filelog/custom_{{ loop.index }}:
+    include:
+      - {{ path }}
+    operators:
+      - type: regex_parser
+        regex: '(?P<sev>TRACE|DEBUG|INFO|WARN|WARNING|ERROR|SEVERE|FATAL|CRITICAL)'
+        on_error: send
+      - type: severity_parser
+        parse_from: attributes.sev
+        on_error: send
+        mapping:
+          trace: ["TRACE"]
+          debug: ["DEBUG"]
+          info: ["INFO"]
+          warn: ["WARN", "WARNING"]
+          error: ["ERROR", "SEVERE"]
+          fatal: ["FATAL", "CRITICAL"]
+{% endfor %}
+
+processors:
+  memory_limiter:
+    check_interval: 5s
+    limit_mib: 256
+  resource/sentinel:
+    attributes:
+      - key: sentinel.app
+        value: {{ app }}
+        action: upsert
+      - key: sentinel.component
+        value: {{ component }}
+        action: upsert
+      - key: sentinel.env
+        value: {{ env }}
+        action: upsert
+      - key: sentinel.site
+        value: {{ site }}
+        action: upsert
+      - key: host.name
+        value: {{ host }}
+        action: upsert
+      - key: sentinel.agent.config_hash
+        value: {{ config_hash | default("") }}
+        action: upsert
+  transform/winevent_sev:
+    error_mode: ignore
+    log_statements:
+      - context: log
+        statements:
+          - 'set(severity_number, 17) where severity_text == "Error" or severity_text == "Critical"'
+          - 'set(severity_number, 13) where severity_text == "Warning"'
+          - 'set(severity_number, 9) where severity_text == "Information"'
+  filter/minlevel:
+    error_mode: ignore
+    logs:
+      log_record:
+{% if keep_unparsed %}
+        - 'severity_number != 0 and severity_number < SEVERITY_NUMBER_{{ min_level }}'
+{% else %}
+        - 'severity_number == 0 or severity_number < SEVERITY_NUMBER_{{ min_level }}'
+{% endif %}
+  batch:
+    timeout: 10s
+
+connectors:
+  failover/metrics:
+    priority_levels:
+      - [metrics/vip]
+      - [{% for fb in ingest_fallbacks %}metrics/vm{{ loop.index }}{% if not loop.last %}, {% endif %}{% endfor %}]
+    retry_interval: 30s
+  failover/logs:
+    priority_levels:
+      - [logs/vip]
+      - [{% for fb in ingest_fallbacks %}logs/vm{{ loop.index }}{% if not loop.last %}, {% endif %}{% endfor %}]
+    retry_interval: 30s
+
+exporters:
+  otlphttp/vip:
+    endpoint: {{ ingest_vip }}
+    headers:
+      Authorization: "Bearer ${env:SENTINEL_INGEST_TOKEN}"
+    sending_queue:
+      enabled: true
+      storage: file_storage/buffer
+{% for fb in ingest_fallbacks %}
+  otlphttp/vm{{ loop.index }}:
+    endpoint: {{ fb }}
+    headers:
+      Authorization: "Bearer ${env:SENTINEL_INGEST_TOKEN}"
+    sending_queue:
+      enabled: true
+      storage: file_storage/buffer
+{% endfor %}
+
+service:
+  # The agent's own metrics (otelcol_process_uptime carries service.version) are
+  # pushed to the ingest VIP so the Fleet view can show versions and config drift.
+  telemetry:
+    resource:
+      host.name: "{{ host }}"
+      sentinel.app: "{{ app }}"
+      sentinel.agent.config_hash: "{{ config_hash | default("") }}"
+    metrics:
+      level: basic
+      readers:
+        - periodic:
+            interval: 60000
+            exporter:
+              otlp:
+                protocol: http/protobuf
+                endpoint: {{ ingest_vip }}/v1/metrics
+                headers:
+                  - name: Authorization
+                    value: "Bearer ${env:SENTINEL_INGEST_TOKEN}"
+  extensions: [file_storage/buffer]
+  pipelines:
+    metrics:
+      receivers: [hostmetrics, windowsperfcounters/services, otlp]
+      processors: [memory_limiter, resource/sentinel, batch]
+      exporters: [failover/metrics]
+    logs:
+      receivers: [otlp, windowseventlog/application, windowseventlog/system{% for path in file_paths %}, filelog/custom_{{ loop.index }}{% endfor %}]
+      processors: [memory_limiter, resource/sentinel, transform/winevent_sev, filter/minlevel, batch]
+      exporters: [failover/logs]
+{% if traces %}
+    # Spans from the app's OpenTelemetry Java agent (tracing.enabled in the app YAML).
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, resource/sentinel, batch]
+      exporters: [otlphttp/vip]
+{% endif %}
+    metrics/vip:
+      receivers: [failover/metrics]
+      exporters: [otlphttp/vip]
+{% for fb in ingest_fallbacks %}
+    metrics/vm{{ loop.index }}:
+      receivers: [failover/metrics]
+      exporters: [otlphttp/vm{{ loop.index }}]
+{% endfor %}
+    logs/vip:
+      receivers: [failover/logs]
+      exporters: [otlphttp/vip]
+{% for fb in ingest_fallbacks %}
+    logs/vm{{ loop.index }}:
+      receivers: [failover/logs]
+      exporters: [otlphttp/vm{{ loop.index }}]
+{% endfor %}

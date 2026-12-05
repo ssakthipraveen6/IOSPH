@@ -1,0 +1,8 @@
+# Fixed, reviewed monitoring queries run by the gateway's sqlquery receiver.
+- metric: db_replication_lag_seconds
+  value_column: lag_seconds
+  # Always On: worst secondary lag seen from the primary. No row without an availability group.
+  sql: "SELECT MAX(DATEDIFF(SECOND, last_commit_time, GETDATE())) AS lag_seconds FROM sys.dm_hadr_database_replica_states WHERE is_primary_replica = 0 HAVING MAX(last_commit_time) IS NOT NULL"
+- metric: db_backup_age_hours
+  value_column: age_hours
+  sql: "SELECT DATEDIFF(HOUR, MAX(backup_finish_date), GETDATE()) AS age_hours FROM msdb.dbo.backupset WHERE type = 'D' HAVING MAX(backup_finish_date) IS NOT NULL"

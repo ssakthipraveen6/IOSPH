@@ -1,0 +1,38 @@
+schema: 2
+app: demo-imagebuilder
+name: Demo Image Builder
+owner_group: platform
+snow_ci: DEMO-CI-IMGBUILDER
+region: emea
+category: internal
+env: stg_demo
+regions: [emea]
+enabled: true
+
+components:
+  - id: worker
+    kind: server
+    name: Demo Image Builder Worker
+    owner_group: platform
+    snow_ci: DEMO-CI-IB-WRK
+    hosts_from: worker
+  - id: url
+    kind: url
+    name: Demo Image Builder API
+    owner_group: platform
+    snow_ci: DEMO-CI-IB-URL
+    hosts: ["https://demo-imagebuilder.invalid"]
+  - id: spare
+    kind: server
+    name: Demo Image Builder Spare (no data)
+    owner_group: platform
+    snow_ci: DEMO-CI-IB-SPARE
+    hosts_from: spare
+  - id: retired
+    kind: server
+    name: Demo Image Builder Retired
+    owner_group: platform
+    snow_ci: DEMO-CI-IB-RET
+    enabled: false
+    reason: Decommissioned in demo
+    hosts_from: retired

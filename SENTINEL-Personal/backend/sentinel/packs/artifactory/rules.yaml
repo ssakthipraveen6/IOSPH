@@ -1,0 +1,10 @@
+- id: art-storage
+  name: Artifactory storage high
+  kind: threshold
+  query: artifactory_storage_used_pct
+  op: '>'
+  threshold: 85
+  for_s: 300
+  severity: warning
+  scope:
+    app: artifactory

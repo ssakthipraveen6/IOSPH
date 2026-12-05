@@ -1,0 +1,10 @@
+---
+- name: Roll SENTINEL agents back to the previous version
+  hosts: targets
+  become: true
+  serial: "{{ wave_serial | default('20%') }}"
+  tasks:
+    - name: Roll back
+      ansible.builtin.include_role:
+        name: sentinel_agent
+        tasks_from: rollback.yml

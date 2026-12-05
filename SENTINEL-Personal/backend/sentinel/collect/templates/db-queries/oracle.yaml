@@ -1,0 +1,9 @@
+# Fixed, reviewed monitoring queries run by the gateway's sqlquery receiver.
+# "$$" is the collector's escape for a literal "$" (V$ views).
+- metric: db_replication_lag_seconds
+  value_column: LAG_SECONDS
+  # Data Guard apply lag; no row on a primary without a standby view.
+  sql: "SELECT EXTRACT(DAY FROM TO_DSINTERVAL(VALUE)) * 86400 + EXTRACT(HOUR FROM TO_DSINTERVAL(VALUE)) * 3600 + EXTRACT(MINUTE FROM TO_DSINTERVAL(VALUE)) * 60 + EXTRACT(SECOND FROM TO_DSINTERVAL(VALUE)) AS LAG_SECONDS FROM V$$DATAGUARD_STATS WHERE NAME = 'apply lag' AND VALUE IS NOT NULL"
+- metric: db_backup_age_hours
+  value_column: AGE_HOURS
+  sql: "SELECT (CAST(SYSDATE AS DATE) - CAST(MAX(END_TIME) AS DATE)) * 24 AS AGE_HOURS FROM V$$RMAN_BACKUP_JOB_DETAILS WHERE STATUS = 'COMPLETED' HAVING MAX(END_TIME) IS NOT NULL"

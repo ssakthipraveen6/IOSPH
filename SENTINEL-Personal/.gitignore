@@ -1,0 +1,11 @@
+*.db
+*.sqlite
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+frontend/dist/
+node_modules/
+.env
+
+frontend/test-results/

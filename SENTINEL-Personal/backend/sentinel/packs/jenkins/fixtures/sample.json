@@ -1,0 +1,36 @@
+{
+  "headers": {
+    "X-Jenkins": "2.452.1"
+  },
+  "routes": {
+    "/queue/api/json": {
+      "items": [
+        {
+          "blocked": true,
+          "stuck": false,
+          "buildable": true
+        },
+        {
+          "blocked": false,
+          "stuck": false,
+          "buildable": true
+        }
+      ]
+    },
+    "/computer/api/json": {
+      "busyExecutors": 3,
+      "totalExecutors": 8,
+      "computer": [
+        {
+          "offline": false
+        },
+        {
+          "offline": true
+        }
+      ]
+    },
+    "/api/json": {
+      "mode": "NORMAL"
+    }
+  }
+}

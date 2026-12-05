@@ -1,0 +1,83 @@
+schema: 2
+app: fortify
+name: Fortify SSC & ScanCentral
+owner_group: secops
+snow_ci: CI-FORTIFY
+category: security_scanner
+tier: tier2
+regions: [emea]
+enabled: true
+shared: [avi-emea, corp-ldap, nas-emea]
+components:
+  - id: url
+    kind: url
+    name: Fortify SSC
+    owner_group: secops
+    region: emea
+    hosts: ["https://fortify.example.internal"]
+    secret: fortify-token
+    depends_on: ["fortify/vip", "shared/avi-emea"]
+  - id: vip
+    kind: avi_vs
+    name: Fortify SSC & ScanCentral Avi VIP
+    owner_group: network-edge
+    snow_ci: CI-FORTIFY-VIP
+    region: emea
+    hosts: ["FILL-fortify-vs"]   # the Avi virtual service name
+    secret: avi-readonly
+    depends_on: ["shared/avi-emea"]
+  - id: db
+    kind: database
+    name: Fortify SSC & ScanCentral Database
+    owner_group: dba
+    snow_ci: CI-FORTIFY-DB
+    region: emea
+    engine: sqlserver
+    port: 1433
+    hosts_from: db             # database server in hosts/fortify.ini
+    secret: fortify-db-readonly
+  - id: nas
+    kind: nas_share
+    name: Fortify SSC & ScanCentral Shared Storage
+    owner_group: storage
+    snow_ci: CI-FORTIFY-NAS
+    region: emea
+    hosts: ["FILL:/vol/fortify_ssc"]   # the NAS export path (remove "FILL:")
+    depends_on: ["shared/nas-emea"]
+  - id: stg-url
+    kind: url
+    name: Fortify SSC & ScanCentral (staging)
+    owner_group: secops
+    snow_ci: CI-FORTIFY-STG
+    region: emea
+    env: staging
+    hosts: ["https://fortify-stg.example.internal"]
+node_groups:
+  - id: sensors
+    name: ScanCentral Sensors
+    role: scan_sensor
+    os: windows
+    region: emea
+    expected_count: 20
+    hosts_from: sensors
+    discovery: pack
+    owner_group: secops
+  - id: ssc
+    name: Fortify SSC Servers
+    role: app_node
+    os: windows
+    region: emea
+    expected_count: 2
+    hosts_from: ssc
+    discovery: hosts
+    owner_group: secops
+  - id: stg-nodes
+    name: Fortify SSC & ScanCentral Staging Servers
+    role: app_node
+    os: windows
+    region: emea
+    env: staging
+    expected_count: 1
+    hosts_from: stg-nodes
+    discovery: hosts
+    owner_group: secops

@@ -1,0 +1,35 @@
+# Patterns masked in log bodies and string attributes before storage (gateway OTTL)
+# and again before any text is sent to the internal AI (ai/redact.py).
+#
+# Rules for patterns (the gateway uses Go RE2):
+#   - no repeat count above 1000 ({1,1000} is the largest allowed),
+#   - no look-behind or back-references,
+#   - keep them anchored on a keyword or a known prefix so ids and timestamps are not masked.
+rules:
+  - name: private_key
+    pattern: "-----BEGIN [A-Z0-9 ]{0,30}PRIVATE KEY-----[A-Za-z0-9+/=\\s]+(?:-----END [A-Z0-9 ]{0,30}PRIVATE KEY-----)?"
+    enabled: true
+  - name: bearer
+    pattern: "(?i)bearer\\s+[A-Za-z0-9\\-._~+/]{8,}=*"
+    enabled: true
+  - name: basic
+    pattern: "(?i)basic\\s+[A-Za-z0-9+/]{8,}=*"
+    enabled: true
+  - name: jwt
+    pattern: "\\beyJ[A-Za-z0-9_-]{5,}\\.[A-Za-z0-9_-]{5,}\\.[A-Za-z0-9_-]{5,}"
+    enabled: true
+  - name: aws_key
+    pattern: "\\bAKIA[0-9A-Z]{16}\\b"
+    enabled: true
+  - name: kv_secret
+    pattern: "(?i)\\b(?:password|passwd|pwd|secret|token|apikey|api_key|private_token)\\s*[=:]\\s*[^\\s;&\"',}]{1,500}"
+    enabled: true
+  # Card numbers: only the issuer prefixes used by Visa, Mastercard, Amex and
+  # Discover, 14 to 16 digits with optional space or dash groups. Epoch
+  # timestamps (13 or 19 digits starting with 1) and build ids are not matched.
+  - name: card_number
+    pattern: "\\b(?:4\\d{3}|5[1-5]\\d{2}|2[2-7]\\d{2}|3[47]\\d{2}|6(?:011|5\\d{2}))(?:[ -]?\\d{4}){2}[ -]?\\d{2,4}\\b"
+    enabled: true
+  - name: email
+    pattern: "[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,128}\\.[A-Za-z]{2,10}"
+    enabled: false

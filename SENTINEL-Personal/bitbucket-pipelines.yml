@@ -1,0 +1,88 @@
+# SENTINEL CI: every test runs, nothing is skipped.
+#  - Backend: real PostgreSQL 16 service (SENTINEL_TEST_PG), Alembic upgrade + model drift check,
+#    and the real `otelcol-contrib validate` on every rendered collector config (OTELCOL_BIN).
+#  - Frontend: type check, unit tests, and the Playwright browser run against the real API.
+# If build agents have no internet access, set the repository variable OTELCOL_MIRROR to an
+# internal (e.g. Artifactory) copy of the opentelemetry-collector-releases download path.
+
+definitions:
+  services:
+    postgres:
+      image: postgres:16
+      variables:
+        POSTGRES_USER: sentinel
+        POSTGRES_PASSWORD: sentinel
+        POSTGRES_DB: sentinel_test
+  steps:
+    - step: &backend
+        name: Backend tests (PostgreSQL + collector validate)
+        image: python:3.13-slim
+        services:
+          - postgres
+        caches:
+          - pip
+        script:
+          - apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates git >/dev/null
+          - |
+            export OTELCOL_VERSION=$(python3 -c "import json; print(json.load(open('deploy/versions.json'))['otelcol_contrib'])")
+          - test -n "$OTELCOL_VERSION"
+          - curl -fsSL "${OTELCOL_MIRROR:-https://github.com/open-telemetry/opentelemetry-collector-releases/releases/download}/v${OTELCOL_VERSION}/otelcol-contrib_${OTELCOL_VERSION}_linux_amd64.tar.gz" | tar -xz -C /usr/local/bin otelcol-contrib
+          - export OTELCOL_BIN=/usr/local/bin/otelcol-contrib
+          - $OTELCOL_BIN --version
+          - cd backend
+          - python -m venv .venv && .venv/bin/pip install -q -e ".[dev]"
+          - export SENTINEL_TEST_PG=postgresql+psycopg://sentinel:sentinel@localhost:5432/sentinel_test
+          - SENTINEL_DATABASE_URL=$SENTINEL_TEST_PG .venv/bin/alembic upgrade head
+          - SENTINEL_DATABASE_URL=$SENTINEL_TEST_PG .venv/bin/alembic check
+          - .venv/bin/pytest -q -rs --junitxml=test-results/backend.xml
+          # Fail the build if any test was skipped: PostgreSQL and otelcol tests must really run.
+          - if grep -q "<skipped" test-results/backend.xml; then echo "Skipped tests found"; exit 1; fi
+          - cd ..
+          # Host probe (stdlib only, must also run on RHEL 9's python3.9)
+          - backend/.venv/bin/pytest -q probe/tests
+          # Agent rollout playbooks
+          - backend/.venv/bin/pip install -q "ansible-core==2.22.0" "ansible-lint==26.11.1"
+          - (cd deploy/agents/ansible && ../../../backend/.venv/bin/ansible-playbook --syntax-check -i inventory.example.ini site.yml rollback.yml && ../../../backend/.venv/bin/ansible-lint --offline site.yml rollback.yml)
+
+    - step: &frontend
+        name: Frontend tests (types, unit, Playwright)
+        image: mcr.microsoft.com/playwright:v1.63.0-noble
+        caches:
+          - node
+        script:
+          - apt-get update -qq && apt-get install -y -qq --no-install-recommends python3-venv >/dev/null
+          - cd backend && python3 -m venv .venv && .venv/bin/pip install -q -e . && cd ..
+          - cd frontend
+          - npm ci --no-audit --no-fund
+          - npx tsc -b
+          - npx vitest run
+          - CI=1 npx playwright test --trace off
+        artifacts:
+          - frontend/test-results/**
+
+    - step: &powershell
+        name: PowerShell scripts (parse check)
+        image: mcr.microsoft.com/powershell:lts-ubuntu-22.04
+        script:
+          - |
+            pwsh -NoProfile -Command '
+              $bad = 0
+              Get-ChildItem -Recurse -Filter *.ps1 deploy | ForEach-Object {
+                $errs = $null
+                [System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$null, [ref]$errs) | Out-Null
+                foreach ($e in $errs) { Write-Host "$($_.FullName):$($e.Extent.StartLineNumber): $($e.Message)"; $bad++ }
+              }
+              if ($bad) { exit 1 } else { Write-Host "All PowerShell scripts parse cleanly" }'
+
+pipelines:
+  default:
+    - parallel:
+        - step: *backend
+        - step: *frontend
+        - step: *powershell
+  pull-requests:
+    '**':
+      - parallel:
+          - step: *backend
+          - step: *frontend
+          - step: *powershell
