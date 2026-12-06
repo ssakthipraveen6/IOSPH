@@ -28,6 +28,7 @@ from typing import Any
 from sentinel.config import Settings
 from sentinel.inventory.loader import Inventory
 from sentinel.setup_check import PLACEHOLDER
+from sentinel.timeutil import iso_utc as _iso
 
 logger = logging.getLogger(__name__)
 
@@ -98,10 +99,6 @@ def _apps_with_probe(inv: Inventory) -> list[str]:
     ) or _apps_with_hosts(inv)
 
 
-def _all_apps(inv: Inventory) -> list[str]:
-    return sorted(a for a, app in inv.apps.items() if app.enabled)
-
-
 def _global(_inv: Inventory) -> list[str]:
     """Global sources are evaluated once; their Settings check happens in ``config``."""
     return ["*"]
@@ -161,11 +158,11 @@ def _ldap_config(s: Settings, inv: Inventory, app: str | None = None) -> str | N
 SOURCES: tuple[SourceSpec, ...] = (
     SourceSpec(
         "host_agents", "Host agents (OpenTelemetry collector)",
-        ("home", "apps", "hosts", "capacity", "collectors", "impact", "correlation", "problems", "metrics",
-         "dashboards", "alert-rules"),
+        ("home", "console-overview", "infra-health", "catalog", "apps", "hosts", "capacity", "collectors", "impact", "dependencies", "correlation", "problems", "metrics", "anomalies",
+         "dashboards", "alert-rules", "scorecard"),
         "system_cpu_time(_seconds_total)?|system_cpu_utilization(_ratio)?", 60, ("collector", "otel"), _apps_with_hosts,
         _setting("ingest_vip", "where agents send data"),
-        "Roll out the agent to the app's servers (deploy/agents/) and open the agent → gateway flow on 4318.",
+        "Roll out the agent to the app's servers (pre-req/02-agent-and-probe/) and open the agent → gateway flow on 4318.",
     ),
     SourceSpec(
         "probe", "sentinel-probe (localhost, NAS, files, connections)",
@@ -402,10 +399,6 @@ def secret_readable(name: str, fetch: Callable[[str], str] | None) -> bool | Non
     with _SECRET_LOCK:
         _SECRET_CACHE[name] = (now, ok)
     return ok
-
-
-def _iso(ts: float | None) -> str | None:
-    return datetime.fromtimestamp(ts, timezone.utc).isoformat() if ts else None
 
 
 def _ago(seconds: float) -> str:

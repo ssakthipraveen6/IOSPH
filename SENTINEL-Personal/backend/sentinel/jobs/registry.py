@@ -11,6 +11,7 @@ from sentinel.collect.checks import run_check
 from sentinel.collect.pollers.avi import AviController, poll_avi
 from sentinel.collect.pollers.nas import RestNasClient, SnmpNasClient, poll_nas
 from sentinel.collect.pollers.url import check_url
+from sentinel.collect.writer import reason_class
 from sentinel.health.evaluator import evaluate as evaluate_health
 from sentinel.itsm.models import ChangeRow
 from sentinel.jobs.archive_logs import archive_day
@@ -31,12 +32,16 @@ from sentinel.worker import Job, JobContext
 
 from sentinel.jobs.common import _ctx_switches, _mark_not_configured, _tag_comp  # noqa: F401
 from sentinel.jobs.issue_jobs import _sync_dynatrace, _sync_issues, _sync_rota
+from sentinel.jobs.db_jobs import _run_db_queries  # noqa: F401
 from sentinel.jobs.predict_jobs import (  # noqa: F401
     _pred_signals,
     _baselines,
     _anomalies,
+    _anomaly_creep,
     _change_points,
     _log_patterns,
+    _log_anomalies,
+    _slo_burn,
 )
 from sentinel.jobs.correlate_jobs import (  # noqa: F401
     _get_snow,
@@ -176,6 +181,18 @@ def _discover_service_map(ctx: JobContext) -> None:
             s.commit()
 
 
+def _placeholder_urls(hosts: list[str] | None) -> bool:
+    from sentinel.setup_check import all_placeholders
+
+    return all_placeholders(hosts)
+
+
+def _app_not_set_up(app, settings=None) -> bool:
+    from sentinel.setup_check import app_not_set_up
+
+    return app_not_set_up(app, settings)
+
+
 def _check_urls(ctx: JobContext) -> None:
     sw = _ctx_switches(ctx)
     url_comps = [
@@ -186,6 +203,16 @@ def _check_urls(ctx: JobContext) -> None:
     if not url_comps:
         return
     samples: list[Sample] = []
+    ready = []
+    for cid, comp in url_comps:
+        if not ctx.settings.alert_on_placeholder_endpoints and _placeholder_urls(comp.hosts):
+            # Not filled in yet: say why (Data readiness) instead of a failed check and a page.
+            app_id = cid.split("/", 1)[0]
+            samples.append(Sample({"sentinel_app": app_id, "sentinel_component": cid, "reason": "not_configured"},
+                                  1.0, ctx.now, "url_up_reason"))
+        else:
+            ready.append((cid, comp))
+    url_comps = ready
     with ctx.make_http() as http:
         for cid, comp in url_comps:
             samples.extend(
@@ -332,6 +359,13 @@ def _active_windows(ctx: JobContext) -> tuple[list[MaintenanceWindow], set[str]]
 def _evaluate_status(ctx: JobContext) -> None:
     if ctx.metrics is None:
         return
+    from sentinel.health.host_pct import derive_host_pct
+
+    try:
+        # cpu/mem/disk_used_pct for health rules, Capacity and app pages (from host metrics).
+        derive_host_pct(ctx.metrics, ctx.writer, ctx.now)
+    except Exception as exc:  # never block the status evaluation
+        logger.warning("derive_host_pct failed: %s", exc)
     _, maint_comps = _active_windows(ctx)
     evaluate_health(
         ctx.inventory_store.current,
@@ -342,7 +376,7 @@ def _evaluate_status(ctx: JobContext) -> None:
         switches=_ctx_switches(ctx),
     )
 
-def builtin_alert_rules(inventory, sw) -> dict[str, AlertRule]:
+def builtin_alert_rules(inventory, sw, settings=None) -> dict[str, AlertRule]:
     """Rules that come from packs, key signals, the built-in "app down" checks and shared LDAP/SSO."""
     from sentinel.collect.pollers.directory import directory_alert_rules
     from sentinel.packs.base import app_down_rules, signal_alert_rules
@@ -357,6 +391,8 @@ def builtin_alert_rules(inventory, sw) -> dict[str, AlertRule]:
         signals = pack.key_signals(app_obj)
         for r in signal_alert_rules(signals, app_obj):
             rules_by_id[r.id] = r
+        if _app_not_set_up(app_obj, settings):
+            continue  # example URLs: no "down" pages until the real endpoint is filled in
         for r in app_down_rules(app_obj, signals):
             rules_by_id[r.id] = r
 
@@ -369,7 +405,7 @@ def _alerts(ctx: JobContext) -> None:
     if ctx.metrics is None:
         return
     sw = _ctx_switches(ctx)
-    rules_by_id = builtin_alert_rules(ctx.inventory_store.current, sw)
+    rules_by_id = builtin_alert_rules(ctx.inventory_store.current, sw, ctx.settings)
 
     if ctx.engine is not None:
         from sqlalchemy import select
@@ -569,14 +605,20 @@ def _poll_packs(ctx: JobContext) -> None:
             pack = pack_for(app.pack or app_id)
             from sentinel.packs.endpoints import app_licence, app_version
 
+            if _app_not_set_up(app, ctx.settings):
+                # URL still the example value: no poll, no "API unreachable" page; Data readiness says why.
+                samples.append(Sample({"sentinel_app": app_id, "reason": "not_configured"}, 1.0, ctx.now, "pack_up_reason"))
+                continue
             try:
                 samples.extend(pack.poll(app, http, get_secret))
             except Exception as exc:
                 logger.warning("Pack %s poll failed: %s", app_id, exc)
-                # Record the failure so the app's "API unreachable" rule can fire.
-                samples.append(
-                    Sample({"sentinel_app": app_id, "state": "error"}, 0.0, ctx.now, "pack_up", reason=str(exc)[:200])
-                )
+                if reason_class(str(exc)) == "secret_missing":
+                    # The token secret is not set up yet: not an outage, so no pack_up = 0.
+                    samples.append(Sample({"sentinel_app": app_id, "reason": "secret_missing"}, 1.0, ctx.now, "pack_up_reason"))
+                else:
+                    # Record the failure so the app's "API unreachable" rule can fire.
+                    samples.append(Sample({"sentinel_app": app_id}, 0.0, ctx.now, "pack_up", reason=str(exc)[:200]))
             # Version and licence are read separately so one failing call never hides the other.
             try:
                 for k, v in app_version(pack, app, http, get_secret).items():
@@ -613,6 +655,12 @@ def _poll_packs(ctx: JobContext) -> None:
                         samples.append(Sample({"sentinel_app": app_id, "kind": k}, float(v), ctx.now, "sentinel_app_count"))
                 except Exception as exc:
                     logger.warning("Pack %s counts failed: %s", app_id, exc)
+    for smp in samples:
+        if smp.name == "pack_up":
+            # One pack_up series per app for up and down alike. A separate {state="error"}
+            # series kept the 0 visible for the 5 min lookback after recovery, so alerts
+            # cleared about 10 minutes late. The why stays in pack_up_reason.
+            smp.labels.pop("state", None)
     if samples:
         ctx.writer.write(samples)
     if facts and ctx.engine is not None:
@@ -703,8 +751,12 @@ def default_jobs(settings=None) -> list[Job]:
         Job("missed_detections", 86400, _missed_detections, at_utc=dt_time(3, 0)),
         Job("baselines", 86400, _baselines, at_utc=dt_time(2, 0)),
         Job("anomalies", 300, _anomalies),
+        Job("anomaly_creep", 3600, _anomaly_creep),
         Job("change_points", 900, _change_points),
         Job("log_patterns", 600, _log_patterns),
+        Job("log_anomalies", 300, _log_anomalies),
+        Job("slo_burn", 300, _slo_burn),
+        Job("db_queries", 300, _run_db_queries, timeout_s=120),
         Job("backup_status", 3600, _backup_status),
         Job("reports", 60, _reports),
         Job("send_pending_incidents", 120, _send_pending_incidents),

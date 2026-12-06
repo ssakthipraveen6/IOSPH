@@ -1,9 +1,9 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { DataTable, type Column } from "../../shared/DataTable";
 import { StatTile } from "../../shared/StatTile";
 import { StatusPill, type HealthStatus } from "../../shared/StatusPill";
-import { STATE_LABEL, useReadiness, type ReadinessState, type SourceState } from "../../shared/readiness";
+import { STATE_LABEL, useReadiness, type ReadinessState, type SignalCoverage, type SignalState, type SourceState } from "../../shared/readiness";
 import { ViewFrame } from "../../shared/ViewFrame";
 
 const ORDER: ReadinessState[] = ["not_configured", "secret_missing", "error", "no_data", "stale", "ok", "off"];
@@ -16,6 +16,26 @@ function pillStatus(state: ReadinessState): HealthStatus {
 }
 
 type Row = SourceState & Record<string, unknown>;
+type SignalRow = SignalCoverage & Record<string, unknown>;
+
+const SIGNAL_LABEL: Record<SignalState, string> = { needs_exporter: "Needs exporter", no_data: "No data yet", ok: "OK" };
+const SIGNAL_ORDER: SignalState[] = ["needs_exporter", "no_data", "ok"];
+
+const signalColumns: Column<SignalRow>[] = [
+  {
+    key: "state",
+    label: "State",
+    render: (r) => (
+      <StatusPill status={r.state === "ok" ? "healthy" : r.state === "no_data" ? "warning" : "critical"} label={SIGNAL_LABEL[r.state]} />
+    ),
+    sort: (a, b) => SIGNAL_ORDER.indexOf(a.state) - SIGNAL_ORDER.indexOf(b.state),
+  },
+  { key: "app", label: "App" },
+  { key: "title", label: "Signal" },
+  { key: "metrics", label: "Metrics", render: (r) => r.metrics.join(", ") },
+  { key: "reason", label: "Why" },
+  { key: "fix", label: "How to fix" },
+];
 
 /** Data readiness: is each data source flowing, and if not, why and how to fix it. */
 export function ReadinessView() {
@@ -60,6 +80,13 @@ export function ReadinessView() {
   ];
 
   const sourceIds = Array.from(new Set((data?.sources ?? []).map((s) => s.source)));
+  const [showOkSignals, setShowOkSignals] = useState(false);
+  const allSignals = useMemo(() => data?.signals ?? [], [data]);
+  const signalRows = useMemo<SignalRow[]>(
+    () => allSignals.filter((s) => showOkSignals || s.state !== "ok").map((s) => ({ ...s })),
+    [allSignals, showOkSignals]
+  );
+  const missingSignals = allSignals.filter((s) => s.state !== "ok").length;
 
   return (
     <ViewFrame
@@ -101,6 +128,19 @@ export function ReadinessView() {
         </select>
       </div>
       <DataTable rows={rows} columns={columns} loading={loading && !data} defaultSort={{ key: "state", dir: "asc" }} pageSize={50} />
+      {allSignals.length > 0 && (
+        <section aria-label="Golden signals" style={{ display: "grid", gap: 8 }}>
+          <h3 style={{ margin: "12px 0 0", fontSize: 15 }}>Golden signals</h3>
+          <p style={{ margin: 0, color: "var(--muted)", fontSize: 13 }}>
+            {missingSignals} of {allSignals.length} app signals have no data. "Needs exporter" means no SENTINEL collector
+            writes that metric: its tile and alert rules stay empty until the app exposes it to the gateway.
+          </p>
+          <label style={{ fontSize: 12 }}>
+            <input type="checkbox" checked={showOkSignals} onChange={(e) => setShowOkSignals(e.target.checked)} /> Show signals with data
+          </label>
+          <DataTable rows={signalRows} columns={signalColumns} defaultSort={{ key: "state", dir: "asc" }} pageSize={50} />
+        </section>
+      )}
     </ViewFrame>
   );
 }

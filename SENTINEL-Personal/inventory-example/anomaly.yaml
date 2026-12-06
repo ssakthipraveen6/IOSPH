@@ -1,0 +1,23 @@
+spike:
+  z: 4.0
+  windows: 3
+cold_start:
+  hours: 24
+  z: 5.0
+  windows: 3
+creep:
+  pct_per_day: 5.0
+  min_days: 7
+silence:
+  pct_of_baseline: 20
+  minutes: 15
+agreement:
+  minutes: 10
+  min_signals: 2
+families:
+  slowness: true
+  resource: true
+  logs: true
+  errors: true
+alert_min_confidence: medium
+overrides: []

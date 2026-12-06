@@ -42,7 +42,7 @@ definitions:
           - backend/.venv/bin/pytest -q probe/tests
           # Agent rollout playbooks
           - backend/.venv/bin/pip install -q "ansible-core==2.22.0" "ansible-lint==26.11.1"
-          - (cd deploy/agents/ansible && ../../../backend/.venv/bin/ansible-playbook --syntax-check -i inventory.example.ini site.yml rollback.yml && ../../../backend/.venv/bin/ansible-lint --offline site.yml rollback.yml)
+          - (cd pre-req/02-agent-and-probe/ansible && ../../../backend/.venv/bin/ansible-playbook --syntax-check -i inventory.example.ini site.yml rollback.yml && ../../../backend/.venv/bin/ansible-lint --offline site.yml rollback.yml)
 
     - step: &frontend
         name: Frontend tests (types, unit, Playwright)

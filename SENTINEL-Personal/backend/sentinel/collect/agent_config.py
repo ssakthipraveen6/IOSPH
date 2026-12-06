@@ -90,6 +90,16 @@ def render_agent_config(
         elif rule.source.startswith("/") or ":\\" in rule.source:
             file_paths.append(rule.source)
 
+    from pathlib import Path
+    from sentinel.discover.technology import load_technologies_file
+
+    tech_rules = load_technologies_file(Path(settings.inventory_dir) / "technologies.yaml")
+    app_procs = list(getattr(app_file, "processes", []) or [])
+    if not app_procs:
+        pack_key = (app_file.pack or app_file.app).lower()
+        app_procs = list(tech_rules.get(pack_key, []))
+    process_allowlist = sorted({*app_procs, "otelcol", "otelcol.exe", "sentinel-probe", "sentinel-probe.exe"})
+
     rendered = tpl.render(
         host=host,
         app=app_file.app,
@@ -104,6 +114,7 @@ def render_agent_config(
         ingest_fallbacks=settings.ingest_fallbacks,
         probe_enabled=True,
         traces=host_runs_tracing(app_file, comp),
+        process_allowlist=process_allowlist,
         config_hash="__CONFIG_HASH__",
     )
     cfg_hash = hashlib.sha256(rendered.encode("utf-8")).hexdigest()[:12]

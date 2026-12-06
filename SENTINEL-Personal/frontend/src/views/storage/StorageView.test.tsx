@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { StorageView } from "./StorageView";
@@ -36,7 +36,8 @@ describe("StorageView", () => {
     );
 
     expect(await screen.findByText("Jenkins Home NAS")).toBeInTheDocument();
-    expect(screen.getByText("10")).toBeInTheDocument();
-    expect(screen.getByText("12.3 ms")).toBeInTheDocument();
+    const table = within(screen.getByRole("table")); // the KPI tiles repeat these numbers
+    expect(table.getByText("10")).toBeInTheDocument();
+    expect(table.getByText("12.3 ms")).toBeInTheDocument();
   });
 });

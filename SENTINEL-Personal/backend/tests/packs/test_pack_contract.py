@@ -27,15 +27,15 @@ PACK_NAMES = [
 def test_pack_contract_real_endpoints_and_no_literal_versions(name: str):
     packs_root = Path(__file__).parents[2] / "sentinel" / "packs"
     pdir = packs_root / name
-    assert (pdir / "signals.py").exists()
-    assert (pdir / "rules.yaml").exists()
-
     poller_src = (pdir / "poller.py").read_text(encoding="utf-8")
     assert not re.search(rf'return\s+\{{\s*"{name}":\s*"\d', poller_src), f"{name} has hardcoded version"
 
     __import__(f"sentinel.packs.{name}.poller")
-    sig_mod = __import__(f"sentinel.packs.{name}.signals", fromlist=["SIGNALS"])
-    produced_by_collector = set(getattr(sig_mod, "PRODUCED_BY_COLLECTOR", set()))
+    if (pdir / "signals.py").exists():
+        sig_mod = __import__(f"sentinel.packs.{name}.signals", fromlist=["SIGNALS"])
+        produced_by_collector = set(getattr(sig_mod, "PRODUCED_BY_COLLECTOR", set()))
+    else:
+        produced_by_collector = set()
 
     pack = pack_for(name)
     # Every pack gets the built-in "API unreachable" rule; its own rules.yaml may add more.

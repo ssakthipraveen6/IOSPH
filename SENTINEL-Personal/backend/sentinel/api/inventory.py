@@ -10,28 +10,6 @@ from sentinel.inventory.loader import InventoryStore
 router = APIRouter(prefix="/api/inventory", tags=["inventory"])
 
 
-@router.get("")
-def get_inventory(
-    request: Request,
-    _user: SessionUser = Depends(require_role(Role.viewer)),
-) -> dict:
-    store: InventoryStore = request.app.state.inventory_store
-    errors = request.app.state.inventory_errors
-    apps = [
-        {
-            "app": app.app,
-            "name": app.name,
-            "owner_group": app.owner_group,
-            "components": len(app.components),
-        }
-        for app in store.current.apps.values()
-    ]
-    return {
-        "apps": apps,
-        "errors": [{"file": e.file, "message": e.message} for e in errors],
-    }
-
-
 @router.post("/reload")
 def reload_inventory(
     request: Request,

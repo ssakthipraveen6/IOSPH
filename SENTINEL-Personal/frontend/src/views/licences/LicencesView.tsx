@@ -1,6 +1,7 @@
 import { DataTable } from "../../shared/DataTable";
 import { EmptyState } from "../../shared/EmptyState";
 import { EntityLink } from "../../shared/EntityLink";
+import { KpiStrip } from "../../shared/KpiStrip";
 import { StatusPill, type HealthStatus } from "../../shared/StatusPill";
 import { useApi } from "../../shared/useApi";
 import { ViewFrame } from "../../shared/ViewFrame";
@@ -43,8 +44,21 @@ export function LicencesView() {
     (a, b) => (a.days_left ?? Number.MAX_SAFE_INTEGER) - (b.days_left ?? Number.MAX_SAFE_INTEGER)
   );
 
+  const expiringCerts = certs.filter((c) => c.days_left !== null && c.days_left < 30).length;
+  const expiringLic = licences.filter((l) => l.days_left !== null && l.days_left < 30).length;
+
   return (
     <ViewFrame title="Certificates & licences" loading={loading && !data} error={error}>
+      {(certs.length > 0 || licences.length > 0) && (
+        <KpiStrip
+          items={[
+            { label: "TLS Certificates", value: certs.length, sublabel: "Discovered endpoints", tone: "brand" },
+            { label: "Certs Expiring <30d", value: expiringCerts, sublabel: "Renewal required", tone: expiringCerts > 0 ? "crit" : "ok" },
+            { label: "Software Licences", value: licences.length, sublabel: "Tracked entitlements", tone: "brand" },
+            { label: "Licences <30d", value: expiringLic, sublabel: "Upcoming renewals", tone: expiringLic > 0 ? "warn" : "ok" },
+          ]}
+        />
+      )}
       <h3 style={{ margin: "4px 0 0", fontSize: 15 }}>Certificates</h3>
       {certs.length === 0 && !loading ? (
         <EmptyState message="No TLS certificates reported yet." />

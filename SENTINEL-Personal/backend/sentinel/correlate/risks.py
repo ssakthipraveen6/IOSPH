@@ -16,17 +16,15 @@ from typing import Any, Iterable
 
 from sentinel.inventory.depmap import DependencyMap, avi_node, host_node
 from sentinel.inventory.loader import Inventory
+from sentinel.timeutil import iso_utc as _iso
 
 RUNWAY_DAYS = 3
+WATCH_DAYS = 14
 EXPIRY_DAYS = 14
 CHANGE_HOURS = 72
 SPOF_MIN_APPS = 3
 
 _SEVERITY_ORDER = {"high": 0, "medium": 1, "low": 2}
-
-
-def _iso(dt: datetime | None) -> str | None:
-    return dt.isoformat().replace("+00:00", "Z") if dt else None
 
 
 def _apps_for_host(dep_map: DependencyMap, host: str) -> list[str]:
@@ -36,7 +34,7 @@ def _apps_for_host(dep_map: DependencyMap, host: str) -> list[str]:
 
 def runway_risks(items: Iterable[dict], dep_map: DependencyMap, now: datetime) -> list[dict]:
     out = []
-    limit = now + timedelta(days=RUNWAY_DAYS)
+    limit = now + timedelta(days=WATCH_DAYS)
     for it in items:
         at = it.get("hits_limit_at")
         if not at:
@@ -47,11 +45,14 @@ def runway_risks(items: Iterable[dict], dep_map: DependencyMap, now: datetime) -
         what = {"disk_used_pct": "Disk", "mem_used_pct": "Memory", "cpu_used_pct": "CPU"}.get(it["metric"], it["metric"])
         where = f"{it['host']} {it['mount']}".strip()
         hours = max(0, int((when - now).total_seconds() // 3600))
+        days = hours / 24.0
+        level = "act" if days < RUNWAY_DAYS else "watch"
         out.append({
             "kind": "runway",
-            "severity": "high" if hours < 24 else "medium",
+            "level": level,
+            "severity": "high" if hours < 24 else ("medium" if level == "act" else "low"),
             "item": where,
-            "title": f"{what} on {where} full in about {hours} h",
+            "title": f"{what} on {where} full in about {hours} h" if days < 3 else f"{what} on {where} full in {days:.0f} d",
             "detail": f"now {it['current_pct']} %, growing {it['slope_pct_per_day']} % a day",
             "due_at": _iso(when),
             "apps": _apps_for_host(dep_map, it["host"]),

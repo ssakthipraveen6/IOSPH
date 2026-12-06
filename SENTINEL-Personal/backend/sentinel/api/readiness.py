@@ -40,8 +40,19 @@ def get_readiness(request: Request, _user: SessionUser = Depends(require_role(Ro
         settings, inv, evidence or Evidence(), switches=switches_for_request(request),
         fetch_secret=_fetch_secret, now=now, demo=demo,
     )
+    signals: list[dict] = []
+    if not demo:
+        from sentinel import signal_coverage
+
+        present: set[str] | None
+        try:
+            present = set(request.app.state.metrics.metric_names())
+        except Exception:  # noqa: BLE001 - store down: signals show "metrics store down"
+            present = None
+        signals = signal_coverage.coverage(inv, present, switches=switches_for_request(request))
     return {
         "generated_at": now.isoformat(),
+        "signals": signals,
         "demo": demo,
         "store_down": bool(evidence and evidence.store_down),
         "sources": to_dicts(states),

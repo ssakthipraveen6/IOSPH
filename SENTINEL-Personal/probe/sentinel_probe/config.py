@@ -17,7 +17,9 @@ class ProbeConfig:
     nas_write_dir: str | None = None
     watch_paths: list[str] = field(default_factory=list)
     packages: bool = True
+    packages_interval_seconds: int = 86400
     interval_seconds: int = 60
+    dns_host: str | None = None
     ntp_server: str | None = None
     # Ingest token for the SBOM upload and for the collector it launches.
     # Production: fetched from CyberArk CCP with this host's client certificate.

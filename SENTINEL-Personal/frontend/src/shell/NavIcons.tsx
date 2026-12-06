@@ -1,6 +1,9 @@
 import type { ReactNode } from "react";
 
 const ICON_PATHS: Record<string, ReactNode> = {
+  favorites: (
+    <path d="M8 2.2l1.8 3.7 4.1.6-3 2.9.7 4.1L8 11.6l-3.6 1.9.7-4.1-3-2.9 4.1-.6L8 2.2z" />
+  ),
   home: (
     <>
       <path d="M3 9.5L8 4l5 5.5" />

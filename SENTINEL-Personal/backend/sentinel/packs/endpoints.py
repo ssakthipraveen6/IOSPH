@@ -48,8 +48,15 @@ def _parse_date(value: Any, fmt: str | None) -> datetime:
         secs = value / 1000.0 if value > 10_000_000_000 else float(value)
         return datetime.fromtimestamp(secs, tz=timezone.utc)
     text = str(value).strip()
-    dt = datetime.strptime(text, fmt) if fmt else datetime.fromisoformat(text.replace("Z", "+00:00"))
-    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    if fmt:
+        dt = datetime.strptime(text, fmt)
+        return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    from sentinel.timeutil import parse_date_lenient
+
+    parsed = parse_date_lenient(text)
+    if parsed is None:
+        raise ValueError(f"unrecognised date {text!r}; set date_format in the app YAML")
+    return parsed
 
 
 def endpoint_version(app: AppFile, http: httpx.Client, get_secret: Callable[[str], str]) -> dict[str, str]:

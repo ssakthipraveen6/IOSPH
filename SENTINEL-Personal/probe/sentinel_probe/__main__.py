@@ -11,9 +11,12 @@ Commands:
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import logging
 import os
 from pathlib import Path
+import socket
 import subprocess
 import threading
 import time
@@ -71,6 +74,14 @@ def run_once(cfg: ProbeConfig) -> None:
         points.extend(run_with_timeout("localhost", lambda: check_localhost(cfg.localhost_url), t))
     if cfg.nas_paths:
         points.extend(run_with_timeout("nas", lambda: check_nas(cfg.nas_paths, write_dir=cfg.nas_write_dir, host=cfg.host), t))
+    if cfg.dns_host:
+        def _check_dns() -> list[dict[str, Any]]:
+            t0 = time.perf_counter()
+            socket.getaddrinfo(cfg.dns_host, None)
+            ms = round((time.perf_counter() - t0) * 1000.0, 2)
+            return [{"name": "sentinel_probe_dns_ms", "value": ms, "labels": {"host": cfg.dns_host or ""}}]
+
+        points.extend(run_with_timeout("dns", _check_dns, t))
     points.extend(run_with_timeout("ntp", lambda: check_ntp(cfg.ntp_server), t))
     points.extend(run_with_timeout("handles", check_handles, t))
     points.extend(run_with_timeout("tcp", check_tcp, t))
@@ -92,6 +103,27 @@ def run_once(cfg: ProbeConfig) -> None:
         post_json(f"{cfg.otlp_endpoint.rstrip('/')}/v1/logs", build_logs_payload(events, cfg.host, cfg.app))
 
 
+def _payload_changed(state_file: str, key: str, payload: Any) -> bool:
+    """Return True if the SHA-256 of payload differs from the last recorded hash in state_file."""
+    digest = hashlib.sha256(json.dumps(payload, sort_keys=True, default=str).encode("utf-8")).hexdigest()
+    path = Path(state_file)
+    try:
+        state = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    except Exception:
+        state = {}
+    if not isinstance(state, dict):
+        state = {}
+    if state.get(key) == digest:
+        return False
+    state[key] = digest
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(state), encoding="utf-8")
+    except Exception:
+        pass
+    return True
+
+
 def upload_sbom(cfg: ProbeConfig, token_fn: Callable[[ProbeConfig], str] = ingest_token, post: Callable[..., None] = post_json) -> bool:
     if not (cfg.packages and cfg.sbom_url):
         return False
@@ -101,6 +133,8 @@ def upload_sbom(cfg: ProbeConfig, token_fn: Callable[[ProbeConfig], str] = inges
         logger.warning("SBOM upload skipped: %s", exc)
         return False
     sbom = build_cyclonedx_sbom(cfg.host, collect_packages(), os_info())
+    if cfg.state_file and not _payload_changed(cfg.state_file, "sbom_sha256", sbom):
+        return False
     post(cfg.sbom_url, sbom, headers={"Authorization": f"Bearer {token}"}, timeout=60.0)
     return True
 
@@ -120,8 +154,10 @@ def upload_connections(
         logger.warning("Connections upload skipped: %s", exc)
         return False
     rows = collect(cfg.ignore_ports, cfg.ignore_ips)
-    post(cfg.connections_url, {"host": cfg.host, "app": cfg.app, "connections": rows},
-         headers={"Authorization": f"Bearer {token}"}, timeout=30.0)
+    payload = {"host": cfg.host, "app": cfg.app, "connections": rows}
+    if cfg.state_file and not _payload_changed(cfg.state_file, "connections_sha256", payload):
+        return False
+    post(cfg.connections_url, payload, headers={"Authorization": f"Bearer {token}"}, timeout=30.0)
     return True
 
 
@@ -162,10 +198,10 @@ def main(argv: list[str] | None = None) -> int:
             run_once(cfg)
         except Exception as exc:
             logger.warning("Probe tick error: %s", exc)
-        if (time.monotonic() - last_sbom) >= 86400:
+        if (time.monotonic() - last_sbom) >= max(300, cfg.packages_interval_seconds):
             try:
-                if upload_sbom(cfg):
-                    last_sbom = time.monotonic()
+                upload_sbom(cfg)
+                last_sbom = time.monotonic()
             except Exception as exc:
                 logger.warning("SBOM upload failed: %s", exc)
         if (time.monotonic() - last_conn) >= max(60, cfg.connections_interval_seconds):

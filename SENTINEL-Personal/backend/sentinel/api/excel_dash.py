@@ -1,17 +1,26 @@
 """API endpoints for per-app Excel dashboards."""
 from __future__ import annotations
 
+from pathlib import Path
+import re
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from sqlalchemy.orm import Session
 
+from sentinel.api.cache import cached_view
+from sentinel.audit import record
 from sentinel.auth.roles import Role, SessionUser, require_role
+from sentinel.db import get_session
 from sentinel.envscope import current_env, request_scopes
+from sentinel.exceldash.reader import WorkbookError, filter_sheet_columns, load_visible_columns, read_workbook
 from sentinel.exceldash.shape import SortChoice, build_chart
 from sentinel.exceldash.store import ExcelDashStore
 from sentinel.switches import switches_for_request
 
 router = APIRouter(prefix="/api/excel-dashboards", tags=["excel-dashboards"])
+_APP_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+_MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 
 
 def _ensure_view_enabled(request: Request) -> None:
@@ -28,6 +37,7 @@ def _app_own_env(inv_all, app_id: str, settings) -> str:
 
 
 @router.get("")
+@cached_view(10.0)
 def list_excel_dashboards(
     request: Request,
     user: SessionUser = Depends(require_role(Role.viewer)),
@@ -58,6 +68,114 @@ def list_excel_dashboards(
     if user.role == Role.admin:
         resp["unknown_files"] = store.unknown_files
     return resp
+
+
+@router.get("/stats")
+def get_excel_stats(
+    request: Request,
+    _user: SessionUser = Depends(require_role(Role.viewer)),
+) -> dict:
+    """Aggregate summary statistics across all uploaded per-app Excel dashboards."""
+    _ensure_view_enabled(request)
+    scope, everything = request_scopes(request)
+    inv_all = request.app.state.inventory_store.everything
+    store: ExcelDashStore = request.app.state.excel_dash
+    entries = store.scan(set(everything.apps))
+    default_cols = load_visible_columns()
+
+    apps_stats: list[dict] = []
+    total_charts = 0
+    total_rows = 0
+    for app_id in sorted(entries):
+        if not scope.has_app(app_id):
+            continue
+        entry = entries[app_id]
+        app_file = inv_all.apps.get(app_id)
+        allowed = load_visible_columns(app_id=app_id)
+        fields: list[str] = []
+        row_count = 0
+        chart_count = 0
+        if entry.workbook is not None:
+            chart_count = len(entry.workbook.charts)
+            seen_fields: list[str] = []
+            for s in entry.workbook.sheets.values():
+                fs = filter_sheet_columns(s, allowed)
+                row_count += len(fs.rows)
+                for h in fs.headers:
+                    if h not in seen_fields and h != "env":
+                        seen_fields.append(h)
+            fields = seen_fields
+        total_charts += chart_count
+        total_rows += row_count
+        apps_stats.append(
+            {
+                "app": app_id,
+                "name": app_file.name if app_file else app_id,
+                "updated_at": entry.updated_at.isoformat().replace("+00:00", "Z") if entry.updated_at else None,
+                "chart_count": chart_count,
+                "row_count": row_count,
+                "fields": fields,
+                "error": entry.error,
+            }
+        )
+
+    return {
+        "total_apps": len(apps_stats),
+        "total_charts": total_charts,
+        "total_rows": total_rows,
+        "visible_columns": default_cols,
+        "apps": apps_stats,
+    }
+
+
+@router.post("/upload")
+async def upload_excel_dashboard(
+    request: Request,
+    filename: str = Query(...),
+    app_id: str | None = Query(default=None),
+    user: SessionUser = Depends(require_role(Role.admin)),
+    session: Session = Depends(get_session),
+) -> dict:
+    """Upload a per-app .xlsx workbook to the Excel dashboards directory."""
+    _ensure_view_enabled(request)
+    safe_name = Path(filename or "").name
+    if not safe_name.lower().endswith(".xlsx"):
+        raise HTTPException(status_code=400, detail="Only .xlsx Excel workbooks are supported")
+
+    target_app = (app_id or Path(safe_name).stem).strip().lower()
+    if not _APP_SLUG_RE.match(target_app):
+        raise HTTPException(status_code=400, detail="Invalid app id or filename (use lowercase letters, digits, hyphens)")
+
+    _scope, everything = request_scopes(request)
+    if target_app not in everything.apps:
+        raise HTTPException(status_code=404, detail=f"Unknown application '{target_app}'")
+
+    raw = await request.body()
+    if not raw:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty")
+    if len(raw) > _MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="Excel file exceeds 10 MB limit")
+
+    store: ExcelDashStore = request.app.state.excel_dash
+    store.directory.mkdir(parents=True, exist_ok=True)
+    tmp_path = store.directory / f".tmp-{target_app}.xlsx"
+    dest_path = store.directory / f"{target_app}.xlsx"
+    tmp_path.write_bytes(raw)
+    try:
+        wb = read_workbook(tmp_path)
+    except WorkbookError as exc:
+        tmp_path.unlink(missing_ok=True)
+        raise HTTPException(status_code=400, detail=f"Invalid Excel workbook: {exc}") from exc
+
+    tmp_path.replace(dest_path)
+    store.scan(set(everything.apps))
+    record(session, user.username, "excel_dashboard.upload", target_app, {"charts": len(wb.charts), "filename": filename})
+    return {
+        "ok": True,
+        "app": target_app,
+        "charts": len(wb.charts),
+        "rows": sum(len(s.rows) for s in wb.sheets.values()),
+    }
 
 
 @router.get("/{app_id}")
@@ -94,10 +212,12 @@ def get_excel_dashboard(
 
     if entry.workbook is not None:
         warnings.extend(entry.workbook.warnings)
+        allowed_cols = load_visible_columns(app_id=app_id)
         for spec in entry.workbook.charts:
-            sheet = entry.workbook.sheets.get(spec.sheet)
-            if sheet is None:
+            raw_sheet = entry.workbook.sheets.get(spec.sheet)
+            if raw_sheet is None:
                 continue
+            sheet = filter_sheet_columns(raw_sheet, allowed_cols)
             if chart is not None:
                 # A card's own sort menu: only that card changes.
                 apply_choice = SortChoice(by=sort_by, dir=sort_dir, top_n=top_n) if chart == spec.chart else SortChoice()

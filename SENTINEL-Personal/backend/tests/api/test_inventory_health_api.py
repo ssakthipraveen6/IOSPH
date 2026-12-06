@@ -88,7 +88,7 @@ def test_inventory_lists_errors(tmp_path):
     write_app(tmp_path, "jenkins", deps={"db": []})
     (tmp_path / "apps" / "broken.yaml").write_text("app: [", encoding="utf-8")
     c = _login(_make_client(tmp_path), "admin")
-    body = c.get("/api/inventory").json()
-    assert len(body["apps"]) == 1
+    body = c.post("/api/inventory/reload", headers=csrf(c)).json()
+    assert body["apps"] == 1
     assert len(body["errors"]) == 1
     assert body["errors"][0]["file"].endswith("broken.yaml")

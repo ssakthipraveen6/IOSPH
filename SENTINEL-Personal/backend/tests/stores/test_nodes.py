@@ -59,3 +59,17 @@ def test_node_pool_thread_safety():
     for t in threads:
         t.join()
     assert not errors
+
+
+def test_node_pool_all_dead_cooldown():
+    now = [100.0]
+    pool = NodePool(["http://n1"], retry_s=30.0, clock=lambda: now[0], all_dead_cooldown_s=5.0)
+    pool.mark_failed("http://n1")
+    # First probe after failure is allowed
+    assert pool.ordered() == ["http://n1"]
+    # Within 5s cooldown, returns [] to fail fast
+    now[0] = 102.0
+    assert pool.ordered() == []
+    # After 5s cooldown, probes once more
+    now[0] = 106.0
+    assert pool.ordered() == ["http://n1"]

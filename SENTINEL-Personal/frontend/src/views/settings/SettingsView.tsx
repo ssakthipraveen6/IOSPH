@@ -20,6 +20,36 @@ export function SettingsView() {
   const [jenkinsUrl, setJenkinsUrl] = useState("");
   const [results, setResults] = useState<PreflightItem[]>([]);
   const [saved, setSaved] = useState(false);
+  const logRulesApi = useApi<{ rules?: Array<{ id?: string; name?: string; pattern?: string }> }>("/api/logs/rules");
+  const [ruleName, setRuleName] = useState("");
+  const [rulePattern, setRulePattern] = useState("");
+  const [sampleLine, setSampleLine] = useState("");
+  const [fieldTestResult, setFieldTestResult] = useState<string | null>(null);
+
+  async function addLogRule() {
+    if (!ruleName.trim() || !rulePattern.trim()) return;
+    const r = await apiFetch("/api/logs/rules", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: ruleName.trim(), pattern: rulePattern.trim() }),
+    });
+    if (r.ok) {
+      setRuleName("");
+      setRulePattern("");
+      logRulesApi.reload();
+    }
+  }
+
+  async function testLogField() {
+    setFieldTestResult(null);
+    const r = await apiFetch("/api/logs/fields/test", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pattern: rulePattern, sample: sampleLine }),
+    });
+    const d = await r.json().catch(() => ({}));
+    setFieldTestResult(r.ok ? JSON.stringify(d) : d.detail ?? `HTTP ${r.status}`);
+  }
 
   useEffect(() => {
     const conn = settingsApi.data?.connections;
@@ -83,6 +113,25 @@ export function SettingsView() {
         </div>
       )}
       <TuningPanel />
+
+      <div className="kpi-card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        <div style={{ fontSize: 14, fontWeight: 700 }}>Log parsing rules &amp; field test</div>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+          <input placeholder="Rule name" value={ruleName} onChange={(e) => setRuleName(e.target.value)} style={{ padding: 6, border: "1px solid var(--line)", borderRadius: 4, background: "var(--panel)", color: "var(--text)" }} />
+          <input placeholder="Regex / field pattern" value={rulePattern} onChange={(e) => setRulePattern(e.target.value)} style={{ padding: 6, border: "1px solid var(--line)", borderRadius: 4, background: "var(--panel)", color: "var(--text)" }} />
+        </div>
+        <input placeholder="Sample log line to test" value={sampleLine} onChange={(e) => setSampleLine(e.target.value)} style={{ padding: 6, border: "1px solid var(--line)", borderRadius: 4, background: "var(--panel)", color: "var(--text)" }} />
+        <div style={{ display: "flex", gap: 8 }}>
+          <button type="button" onClick={() => void addLogRule()} style={{ padding: "6px 12px", borderRadius: 4, border: "none", background: "var(--brand)", color: "#fff", cursor: "pointer", fontSize: 12 }}>Add log rule</button>
+          <button type="button" onClick={() => void testLogField()} style={{ padding: "6px 12px", borderRadius: 4, border: "1px solid var(--line)", background: "var(--panel)", color: "var(--text)", cursor: "pointer", fontSize: 12 }}>Test field extraction</button>
+        </div>
+        {fieldTestResult && <div style={{ fontSize: 12, color: "var(--muted)" }}>{fieldTestResult}</div>}
+        {(logRulesApi.data?.rules ?? []).length > 0 && (
+          <div style={{ fontSize: 12, color: "var(--muted)" }}>
+            Active rules: {(logRulesApi.data?.rules ?? []).map((r) => r.name ?? r.id).join(", ")}
+          </div>
+        )}
+      </div>
       </div>
     </ViewFrame>
   );

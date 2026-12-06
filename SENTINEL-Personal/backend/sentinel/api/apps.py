@@ -145,6 +145,7 @@ def get_app(
     return {
         "app": app_id,
         "name": app_file.name,
+        "pack": app_file.pack or app_id,
         "owner_group": app_file.owner_group,
         "status": health.status,
         "counts": app_counts(session, app_id).get(app_id, []),
@@ -355,4 +356,103 @@ def get_app_group(
         "limit": limit,
         "offset": offset,
         "members": paged,
+    }
+
+
+@router.get("/{app_id}/components/{comp_id}")
+def get_component_detail(
+    app_id: str,
+    comp_id: str,
+    request: Request,
+    _user: SessionUser = Depends(require_role(Role.viewer)),
+) -> dict:
+    """Detailed metrics, time-series, and host links for a single component."""
+    store: InventoryStore = request.app.state.inventory_store
+    app_file = store.current.apps.get(app_id)
+    if app_file is None:
+        raise HTTPException(status_code=404, detail="App not found")
+    full_id = f"{app_id}/{comp_id}"
+    comp = next((c for c in app_file.components if c.id == full_id or c.id == comp_id), None)
+    if comp is None:
+        raise HTTPException(status_code=404, detail="Component not found")
+
+    now = datetime.now(timezone.utc)
+    states = request_states(request, now)
+    status = states.get(comp.id, "unknown") if app_file.enabled else "disabled"
+    hosts = list(getattr(comp, "hosts", []) or [])
+
+    metrics_client: MetricsClient = request.app.state.metrics
+    scope = request_scope(request)
+    metric_cards: list[dict] = []
+    series_out: list[dict] = []
+
+    kind_metric = {
+        "url": ("url_response_ms", "ms", "Response latency"),
+        "avi_vs": ("avi_vs_response_ms", "ms", "VIP response"),
+        "nas_share": ("nas_used_pct", "%", "NAS used"),
+        "database": ("postgresql_backends", "", "Active backends"),
+        "server": ("cpu_used_pct", "%", "CPU utilization"),
+    }
+    primary_metric, unit, title = kind_metric.get(comp.kind, ("cpu_used_pct", "%", "Utilization"))
+
+    try:
+        by_name = metrics_client.instant_by_name([
+            "up",
+            "cpu_used_pct",
+            "mem_used_pct",
+            "disk_used_pct",
+            "url_response_ms",
+            "avi_vs_response_ms",
+            "nas_used_pct",
+            "postgresql_backends",
+        ])
+        comp_samples = [
+            s
+            for s in by_name.get(primary_metric, [])
+            if s.labels.get("sentinel_component") == comp.id
+            or s.labels.get("host") in hosts
+            or s.labels.get("sentinel_app") == app_id
+        ]
+        if comp_samples:
+            avg_val = round(sum(s.value for s in comp_samples) / len(comp_samples), 1)
+            metric_cards.append({"label": title, "value": f"{avg_val}{unit}"})
+        if hosts:
+            host_cpus = [round(s.value, 1) for s in by_name.get("cpu_used_pct", []) if s.labels.get("host") in hosts]
+            host_mems = [round(s.value, 1) for s in by_name.get("mem_used_pct", []) if s.labels.get("host") in hosts]
+            if host_cpus:
+                metric_cards.append({"label": "Avg host CPU", "value": f"{round(sum(host_cpus) / len(host_cpus), 1)}%"})
+            if host_mems:
+                metric_cards.append({"label": "Avg host Mem", "value": f"{round(sum(host_mems) / len(host_mems), 1)}%"})
+
+        now = datetime.now(timezone.utc)
+        start = now - timedelta(hours=1)
+        raw_series = scoped_range(metrics_client, primary_metric, start, now, 300, scope)
+        filtered_series = [
+            s
+            for s in raw_series
+            if s.labels.get("sentinel_component") == comp.id
+            or s.labels.get("host") in hosts
+            or s.labels.get("sentinel_app") == app_id
+        ]
+        for s in (filtered_series or raw_series)[:3]:
+            lbl = s.labels.get("host") or s.labels.get("sentinel_component") or comp.id
+            series_out.append({"label": lbl, "points": [[int(p[0].timestamp()), p[1]] for p in s.points]})
+    except StoreUnavailable:
+        pass
+
+    return {
+        "app": app_id,
+        "app_name": app_file.name,
+        "component": {
+            "id": comp.id,
+            "short_id": comp.id.split("/", 1)[-1],
+            "name": getattr(comp, "name", comp.id),
+            "kind": comp.kind,
+            "status": status,
+            "hosts": hosts,
+        },
+        "cards": metric_cards,
+        "unit": unit,
+        "chart_title": f"{title} (1h)",
+        "timeseries": series_out,
     }

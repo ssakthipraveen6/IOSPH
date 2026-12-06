@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { nodePath } from "../../shared/EntityLink";
 
 export interface RiskItem {
   kind: "runway" | "expiry" | "change" | "single_point";
@@ -45,7 +46,23 @@ export function RiskList({ items, limit }: { items: RiskItem[]; limit?: number }
         >
           <span style={{ minWidth: 96, color: "var(--muted)", fontSize: 12 }}>{KIND_LABEL[r.kind]}</span>
           <span style={{ flex: 1, minWidth: 0 }}>
-            <strong>{r.title}</strong>
+            <strong>
+              {(() => {
+                const to =
+                  r.kind === "expiry"
+                    ? "/licences"
+                    : r.kind === "change"
+                      ? `/changes?q=${encodeURIComponent(r.change ?? r.title)}`
+                      : nodePath(r.item);
+                return to ? (
+                  <Link to={to} style={{ color: "var(--brand)" }}>
+                    {r.title}
+                  </Link>
+                ) : (
+                  r.title
+                );
+              })()}
+            </strong>
             {r.detail && <span style={{ color: "var(--muted)" }}> · {r.detail}</span>}
             {r.apps.length > 0 && (
               <span style={{ display: "block", fontSize: 12, color: "var(--muted)" }}>

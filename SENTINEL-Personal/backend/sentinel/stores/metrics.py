@@ -53,7 +53,7 @@ class MetricsClient:
         self.urls = [u.rstrip("/") for u in urls]
         self.base_url = self.urls[0] if self.urls else ""
         self._headers = {"Authorization": f"Bearer {token}"} if token else {}
-        self._pool = pool or NodePool(self.urls, retry_s=retry_s)
+        self._pool = pool or NodePool(self.urls, retry_s=retry_s, all_dead_cooldown_s=5.0)
         from sentinel.net import make_client
 
         self._http = http or make_client(timeout=httpx.Timeout(read_timeout, connect=connect_timeout))

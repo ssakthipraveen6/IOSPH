@@ -113,7 +113,7 @@ def test_evidence_reads_newest_sample_and_tolerates_store_down():
 def test_every_menu_view_names_its_sources():
     nav = (ROOT / "frontend/src/shell/nav.ts").read_text(encoding="utf-8")
     ids = set(re.findall(r'id: "([a-z-]+)"', nav))
-    no_data_views = {"demo", "features", "settings", "fix-actions", "platform-health", "readiness"}
+    no_data_views = {"favorites", "features", "settings", "fix-actions", "platform-health", "readiness"}
     missing = sorted(ids - no_data_views - set(views_map()))
     assert missing == [], f"views with no data source in readiness.SOURCES: {missing}"
     assert len({s.id for s in SOURCES}) == len(SOURCES)

@@ -6,16 +6,7 @@ The lag is the time since that last completed sync.
 """
 from datetime import datetime, timezone
 from urllib.parse import urlparse
-
-
-def _parse_time(value: object) -> datetime | None:
-    if not value:
-        return None
-    try:
-        at = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
+from sentinel.timeutil import parse_time as _parse_time
 
 
 def replication_lag(payload: dict, now: datetime | None = None) -> list[dict]:

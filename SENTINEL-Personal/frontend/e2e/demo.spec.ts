@@ -59,6 +59,7 @@ test("STG and DEMO env toggles isolate demo data in UI", async ({ page }) => {
 
   const navLinks = page.locator("aside a");
   await expect(navLinks.nth(29)).toBeVisible({ timeout: 5000 });
+  await expect(page.getByRole("button", { name: "DEMO", exact: true })).toBeEnabled();
 
   for (const [btnName, expectedEnv] of [
     ["PROD", "prod"],
@@ -112,8 +113,12 @@ test("Plan 14 views show stg_demo data: readiness, At risk, services, traces", a
   await expect(page.locator("main")).toContainText("demo-jenkins-controller");
 
   await page.goto("/traces?service=demo-artifactory");
-  await page.getByRole("button", { name: "Open" }).first().click();
-  await expect(page.getByTestId("span-bar").first()).toBeVisible();
+  await expect(page.locator("main [data-skeleton]")).toHaveCount(0, { timeout: 10000 });
+  const openBtn = page.locator("main").getByRole("button", { name: "Open", exact: true }).first();
+  await expect(openBtn).toBeVisible({ timeout: 10000 });
+  await openBtn.click();
+  await expect(page).toHaveURL(/trace=/, { timeout: 10000 });
+  await expect(page.getByTestId("span-bar").first()).toBeVisible({ timeout: 10000 });
 });
 
 test("Open issues and the Versions donuts show stg_demo data", async ({ page }) => {

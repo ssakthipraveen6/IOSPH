@@ -24,6 +24,26 @@ def run_migrations_offline() -> None:
         context.run_migrations()
 
 
+def _widen_version_column(connection) -> None:
+    """Alembic's alembic_version.version_num is VARCHAR(32); some revision ids are longer.
+
+    PostgreSQL enforces the length, so the upgrade to 0025 failed and rolled back every
+    revision in the same run. Create or widen the column to 64 before migrating.
+    SQLite does not enforce VARCHAR lengths, so it needs nothing.
+    """
+    if connection.dialect.name != "postgresql":
+        return
+    from sqlalchemy import text
+
+    connection.execute(text(
+        "CREATE TABLE IF NOT EXISTS alembic_version ("
+        "version_num VARCHAR(64) NOT NULL, "
+        "CONSTRAINT alembic_version_pkc PRIMARY KEY (version_num))"
+    ))
+    connection.execute(text("ALTER TABLE alembic_version ALTER COLUMN version_num TYPE VARCHAR(64)"))
+    connection.commit()
+
+
 def run_migrations_online() -> None:
     connectable = engine_from_config(
         config.get_section(config.config_ini_section, {}),
@@ -40,6 +60,7 @@ def run_migrations_online() -> None:
         configure_secrets(Settings())
         _attach_password(connectable, password_secret)
     with connectable.connect() as connection:
+        _widen_version_column(connection)
         context.configure(connection=connection, target_metadata=target_metadata)
         with context.begin_transaction():
             context.run_migrations()

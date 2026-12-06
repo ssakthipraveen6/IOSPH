@@ -2,6 +2,7 @@ import { lazy, Suspense } from "react";
 import { BrowserRouter, Link, Navigate, Route, Routes, useParams } from "react-router-dom";
 import { AuthGate } from "./auth/AuthGate";
 import { Layout } from "./shell/Layout";
+import { ScopeProvider } from "./shell/ScopeContext";
 import { ALL_NAV_IDS } from "./shell/nav";
 import { RouteSkeleton } from "./shell/RouteSkeleton";
 import { useBootstrap } from "./shell/useBootstrap";
@@ -25,12 +26,17 @@ const DashboardsView = lazy(() => import("./views/dashboards/DashboardsView").th
 const ExcelDashboardsView = lazy(() => import("./views/excel-dashboards/ExcelDashboardsView").then((m) => ({ default: m.ExcelDashboardsView })));
 const DatabasePage = lazy(() => import("./views/databases/DatabasePage").then((m) => ({ default: m.DatabasePage })));
 const DatabasesView = lazy(() => import("./views/databases/DatabasesView").then((m) => ({ default: m.DatabasesView })));
-const DemoView = lazy(() => import("./views/demo/DemoView").then((m) => ({ default: m.DemoView })));
 const FeaturesView = lazy(() => import("./views/settings/FeaturesView").then((m) => ({ default: m.FeaturesView })));
+const FavoritesView = lazy(() => import("./views/favorites/FavoritesView").then((m) => ({ default: m.FavoritesView })));
 const HealthChecksView = lazy(() => import("./views/health-checks/HealthChecksView").then((m) => ({ default: m.HealthChecksView })));
 const HomeView = lazy(() => import("./views/home/HomeView").then((m) => ({ default: m.HomeView })));
 const HostPage = lazy(() => import("./views/hosts/HostPage").then((m) => ({ default: m.HostPage })));
 const HostsList = lazy(() => import("./views/hosts/HostsList").then((m) => ({ default: m.HostsList })));
+const InfraHealthView = lazy(() => import("./views/infra/InfraHealthView").then((m) => ({ default: m.InfraHealthView })));
+const CatalogView = lazy(() => import("./views/catalog/CatalogView").then((m) => ({ default: m.CatalogView })));
+const ConsoleOverviewView = lazy(() => import("./views/console-overview/ConsoleOverviewView").then((m) => ({ default: m.ConsoleOverviewView })));
+const ScorecardView = lazy(() => import("./views/scorecard/ScorecardView").then((m) => ({ default: m.ScorecardView })));
+const DependenciesView = lazy(() => import("./views/dependencies/DependenciesView").then((m) => ({ default: m.DependenciesView })));
 const ImpactView = lazy(() => import("./views/impact/ImpactView").then((m) => ({ default: m.ImpactView })));
 const ReadinessView = lazy(() => import("./views/readiness/ReadinessView").then((m) => ({ default: m.ReadinessView })));
 const ServicesView = lazy(() => import("./views/traces/ServicesView").then((m) => ({ default: m.ServicesView })));
@@ -45,9 +51,9 @@ const NamespacePage = lazy(() => import("./views/kubernetes/NamespacePage").then
 const WorkloadPage = lazy(() => import("./views/kubernetes/WorkloadPage").then((m) => ({ default: m.WorkloadPage })));
 const LicencesView = lazy(() => import("./views/licences/LicencesView").then((m) => ({ default: m.LicencesView })));
 const LogsView = lazy(() => import("./views/logs/LogsView").then((m) => ({ default: m.LogsView })));
-const MaintenanceView = lazy(() => import("./views/maintenance/MaintenanceView").then((m) => ({ default: m.MaintenanceView })));
 const ManagementView = lazy(() => import("./views/management/ManagementView").then((m) => ({ default: m.ManagementView })));
 const MetricsView = lazy(() => import("./views/metrics/MetricsView").then((m) => ({ default: m.MetricsView })));
+const AnomaliesView = lazy(() => import("./views/anomalies/AnomaliesView").then((m) => ({ default: m.AnomaliesView })));
 const PlatformHealthView = lazy(() => import("./views/platform-health/PlatformHealthView").then((m) => ({ default: m.PlatformHealthView })));
 const ProblemsView = lazy(() => import("./views/problems/ProblemsView").then((m) => ({ default: m.ProblemsView })));
 const ReportsView = lazy(() => import("./views/reports/ReportsView").then((m) => ({ default: m.ReportsView })));
@@ -61,6 +67,7 @@ function ViewRouter() {
   const { view } = useParams<{ view: string }>();
   const boot = useBootstrap();
   const viewsOff = boot.data?.views_off_detail ?? {};
+  const userRole = boot.data?.user?.role;
 
   if (!view || !ALL_NAV_IDS.has(view)) {
     return <Navigate to="/home" replace />;
@@ -73,11 +80,16 @@ function ViewRouter() {
           This view is switched off by {info.by ?? "admin"}
           {info.at ? ` on ${new Date(info.at).toLocaleString()}` : ""}: {info.reason ?? "No reason given"}
         </p>
-        <p style={{ marginTop: 10, fontSize: 13 }}>
-          <Link to="/features" style={{ color: "var(--brand)" }}>Manage in Features</Link>
-        </p>
+        {userRole === "admin" && (
+          <p style={{ marginTop: 10, fontSize: 13 }}>
+            <Link to="/features" style={{ color: "var(--brand)" }}>Manage in Features</Link>
+          </p>
+        )}
       </div>
     );
+  }
+  if (view === "favorites") {
+    return <FavoritesView />;
   }
   if (view === "home") {
     return <HomeView />;
@@ -88,6 +100,21 @@ function ViewRouter() {
   if (view === "hosts") {
     return <HostsList />;
   }
+  if (view === "infra-health") {
+    return <InfraHealthView />;
+  }
+  if (view === "catalog") {
+    return <CatalogView />;
+  }
+  if (view === "console-overview") {
+    return <ConsoleOverviewView />;
+  }
+  if (view === "scorecard") {
+    return <ScorecardView />;
+  }
+  if (view === "dependencies") {
+    return <DependenciesView />;
+  }
   if (view === "databases") {
     return <DatabasesView />;
   }
@@ -97,11 +124,27 @@ function ViewRouter() {
   if (view === "logs") {
     return <LogsView />;
   }
+  const adminOnlyViews = new Set(["features", "settings", "inventory", "collectors", "alert-rules"]);
+  if (adminOnlyViews.has(view) && userRole && userRole !== "admin") {
+    return (
+      <div
+        role="alert"
+        style={{ padding: 20, border: "1px solid var(--crit)", borderRadius: 6, background: "var(--panel)" }}
+      >
+        <p style={{ margin: 0, fontSize: 14, fontWeight: 600, color: "var(--crit)" }}>
+          Admin access required
+        </p>
+        <p style={{ margin: "6px 0 0", fontSize: 13, color: "var(--muted)" }}>
+          Only administrators can access this view.
+        </p>
+      </div>
+    );
+  }
   if (view === "alert-rules") {
     return <AlertRulesView />;
   }
   if (view === "maintenance") {
-    return <MaintenanceView />;
+    return <Navigate to="/changes?tab=maintenance" replace />;
   }
   if (view === "collectors") {
     return <CollectorsView />;
@@ -178,6 +221,9 @@ function ViewRouter() {
   if (view === "metrics") {
     return <MetricsView />;
   }
+  if (view === "anomalies") {
+    return <AnomaliesView />;
+  }
   if (view === "incidents") {
     return <IncidentsView />;
   }
@@ -205,9 +251,6 @@ function ViewRouter() {
   if (view === "status") {
     return <StatusView />;
   }
-  if (view === "demo") {
-    return <DemoView />;
-  }
   return <div style={{ color: "var(--muted)" }}>View: {view}</div>;
 }
 
@@ -216,10 +259,12 @@ export default function App() {
     <BrowserRouter>
       <AuthGate>
         {({ user, signOut }) => (
+          <ScopeProvider>
           <Layout user={user} onSignOut={signOut}>
             <Suspense fallback={<RouteSkeleton />}>
             <Routes>
               <Route path="/" element={<Navigate to="/home" replace />} />
+              <Route path="/compliance" element={<Navigate to="/security?tab=posture" replace />} />
               <Route path="/apps/:app" element={<AppPage />} />
               <Route path="/apps/:app/:comp" element={<AppPage />} />
               <Route path="/hosts/:host" element={<HostPage />} />
@@ -234,6 +279,7 @@ export default function App() {
             </Routes>
             </Suspense>
           </Layout>
+          </ScopeProvider>
         )}
       </AuthGate>
     </BrowserRouter>

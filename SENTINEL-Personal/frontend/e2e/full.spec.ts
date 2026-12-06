@@ -37,7 +37,7 @@ test("sign in as dev and visit all enabled sidebar routes without console/5xx er
       throw new Error(`Bare count view detected on "${label}": ${mainText}`);
     }
     const richCount = await page
-      .locator("main table, main canvas, main form, main input, main select, main [data-testid='empty-state'], main a")
+      .locator("main table, main canvas, main form, main input, main select, main [data-testid='empty-state'], main [role='tablist'], main a")
       .count();
     expect(richCount, `structured content or empty state on "${label}"`).toBeGreaterThan(0);
     await page.locator("main").evaluate((el) => {

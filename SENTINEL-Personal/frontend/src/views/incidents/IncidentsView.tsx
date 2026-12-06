@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { apiFetch } from "../../api/client";
 import { AiPanel } from "../../shared/AiPanel";
 import { DataTable } from "../../shared/DataTable";
@@ -74,6 +74,20 @@ export function IncidentsView() {
 
   const verdicts = Array.from(new Set(incidents.map((i) => i.verdict).filter((v): v is string => Boolean(v))));
 
+  const evidenceLines = useMemo(() => {
+    if (!evidenceHtml) return [];
+    if (typeof DOMParser !== "undefined") {
+      const doc = new DOMParser().parseFromString(evidenceHtml, "text/html");
+      const blocks = Array.from(doc.body.querySelectorAll("h1,h2,h3,p,li,div"))
+        .map((el) => el.textContent?.trim() ?? "")
+        .filter(Boolean);
+      if (blocks.length > 0) return Array.from(new Set(blocks));
+      const text = doc.body.textContent?.trim();
+      return text ? [text] : [];
+    }
+    return [evidenceHtml.replace(/<[^>]+>/g, " ").trim()].filter(Boolean);
+  }, [evidenceHtml]);
+
   return (
     <ViewFrame title="Incident History" error={error}>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "end" }}>
@@ -146,11 +160,25 @@ export function IncidentsView() {
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <h3 style={{ margin: "6px 0 0", fontSize: 15 }}>Evidence</h3>
           {evidenceError && <div role="alert" style={{ color: "var(--crit)", fontSize: 13 }}>{evidenceError}</div>}
-          {evidenceHtml && (
+          {evidenceLines.length > 0 && (
             <div
-              style={{ background: "var(--panel)", border: "1px solid var(--line)", borderRadius: 8, padding: 12, fontSize: 13 }}
-              dangerouslySetInnerHTML={{ __html: evidenceHtml }}
-            />
+              style={{
+                background: "var(--panel)",
+                border: "1px solid var(--line)",
+                borderRadius: 8,
+                padding: 12,
+                fontSize: 13,
+                display: "flex",
+                flexDirection: "column",
+                gap: 6,
+              }}
+            >
+              {evidenceLines.map((line, i) => (
+                <div key={i} style={{ fontWeight: i === 0 ? 700 : 400 }}>
+                  {line}
+                </div>
+              ))}
+            </div>
           )}
           <SimilarIncidents problemId={selectedId} onOpen={setSelectedId} />
           <AiPanel kind="problem" id={selectedId} />

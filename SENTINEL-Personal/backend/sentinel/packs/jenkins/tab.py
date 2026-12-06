@@ -140,7 +140,7 @@ def fetch_jenkins_ops(
 
     jump_servers: list[dict[str, Any]] = []
     if session is not None:
-        for r in session.scalars(select(AgentRow).where(AgentRow.app == "jenkins")).all():
+        for r in session.scalars(select(AgentRow).where(AgentRow.app == app.app)).all():
             if "jump" in r.host:
                 jump_servers.append({"host": r.host, "state": r.state, "agent_version": r.agent_version})
 

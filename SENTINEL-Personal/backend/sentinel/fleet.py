@@ -87,7 +87,9 @@ def compute_fleet_states(
             for h in comp.hosts:
                 expected_hosts[h] = (app_id, None, comp.region or app.region)
         for grp in app.node_groups:
-            if grp.discovery != "hosts" or not grp.enabled:
+            # Any listed hosts count, whatever the group's discovery (pack, k8s or hosts):
+            # their agents report with this app's labels, so they are not "unknown host".
+            if not grp.enabled or not grp.hosts:
                 continue
             if switches is not None and not switches.is_on("group", f"{app_id}/{grp.id}"):
                 continue
@@ -100,12 +102,14 @@ def compute_fleet_states(
     probe_ver_map: dict[str, str] = {}
 
     if metrics is not None:
+        from sentinel.health.host_pct import HOST_METRICS
         from sentinel.stores.fanout import gather
 
         res = gather(
             {
-                "last_seen": lambda: metrics.instant("max by (host_name) (timestamp(system_cpu_time_seconds_total))"),
-                "uptime": lambda: metrics.instant("otelcol_process_uptime"),
+                "last_seen": lambda: metrics.instant(f"max by (host_name) (timestamp({HOST_METRICS}))"),
+                # Collector 0.160 via remote write: otelcol_process_uptime_seconds_total.
+                "uptime": lambda: metrics.instant("otelcol_process_uptime_seconds_total or otelcol_process_uptime"),
                 "probe": lambda: metrics.instant("sentinel_probe_up"),
             },
             timeout_s=15.0,

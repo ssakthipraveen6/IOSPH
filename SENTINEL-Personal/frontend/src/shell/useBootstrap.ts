@@ -9,12 +9,21 @@ export interface ViewOffDetail {
   reason?: string | null;
 }
 
+export interface ActiveMaintenanceItem {
+  id: string;
+  reason: string;
+  scope?: Record<string, string>;
+  end?: string | null;
+}
+
 export interface BootstrapData {
   user: User;
   environments: string[];
   ui_max_phase: number;
   views_off: string[];
   views_off_detail: Record<string, ViewOffDetail>;
+  active_maintenance?: ActiveMaintenanceItem[];
+  maintenance_notice?: string | null;
 }
 
 export function useBootstrap(enabled = true) {

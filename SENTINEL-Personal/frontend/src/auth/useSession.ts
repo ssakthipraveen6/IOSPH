@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch, getEnv } from "../api/client";
-import { apiKey, queryClient } from "../api/queryClient";
+import { apiKey, clearPersistedQueryCache, queryClient } from "../api/queryClient";
 
 export interface User {
   username: string;
@@ -9,7 +9,7 @@ export interface User {
   environments: string[];
 }
 
-export type SessionStatus = "checking" | "signed-in" | "signed-out";
+export type SessionStatus = "checking" | "signed-in" | "signed-out" | "unavailable";
 
 export function useSession() {
   const [user, setUser] = useState<User | null>(null);
@@ -23,13 +23,16 @@ export function useSession() {
         queryClient.setQueryData(apiKey("/api/auth/me", getEnv()), data);
         setUser(data.user);
         setStatus("signed-in");
+      } else if (resp.status >= 502) {
+        setUser(null);
+        setStatus("unavailable");
       } else {
         setUser(null);
         setStatus("signed-out");
       }
     } catch {
       setUser(null);
-      setStatus("signed-out");
+      setStatus("unavailable");
     }
   }, []);
 
@@ -62,9 +65,11 @@ export function useSession() {
 
   const signOut = useCallback(async () => {
     await apiFetch("/api/auth/logout", { method: "POST" });
+    clearPersistedQueryCache();
+    queryClient.clear();
     setUser(null);
     setStatus("signed-out");
   }, []);
 
-  return { user, status, signIn, signOut };
+  return { user, status, signIn, signOut, retry: checkSession };
 }

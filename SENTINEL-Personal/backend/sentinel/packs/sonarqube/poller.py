@@ -20,6 +20,7 @@ from sentinel.packs.base import (
     safe_poll,
 )
 from sentinel.stores.metrics import Sample
+from sentinel.timeutil import parse_date_lenient
 
 
 class SonarQubePack:
@@ -95,7 +96,8 @@ class SonarQubePack:
         resp.raise_for_status()
         d = resp.json()
         exp = d.get("expiresAt")
-        expires_at = datetime.fromisoformat(str(exp).replace("Z", "+00:00")) if exp else None
+        # SonarQube sends a bare date ("2027-03-06"): read it as UTC, not as a naive time.
+        expires_at = parse_date_lenient(exp) if exp else None
         days_left = max(0, int((expires_at - datetime.now(timezone.utc)).total_seconds() // 86400)) if expires_at else 0
         return LicenceInfo(
             product="SonarQube",

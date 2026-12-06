@@ -31,7 +31,8 @@ test("demo mode renders demo apps and issues", async ({ page }) => {
   await page.getByRole("button", { name: /sign in/i }).click();
   await expect(page.locator("aside a").first()).toBeVisible();
 
-  await page.goto("/demo");
-  await expect(page.getByText(/Demo data, not from any real system/i)).toBeVisible();
+  await page.getByRole("button", { name: "DEMO" }).click();
+  await expect(page.getByText(/Sample data \(stg_demo\)/i)).toBeVisible();
+  await page.goto("/apps");
   await expect(page.locator("main a[href^='/apps/']").first()).toBeVisible();
 });

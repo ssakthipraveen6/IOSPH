@@ -1,0 +1,83 @@
+{
+  "description": "Sample prod/stg-shaped telemetry snapshot for SENTINEL-Personal demo simulation",
+  "environment": "stg_demo",
+  "generated_at": "2026-01-01T12:00:00Z",
+  "hosts": [
+    {
+      "host": "demo-ib-wrk-01",
+      "os": "linux",
+      "app": "demo-imagebuilder",
+      "cpu_pct": 88.4,
+      "mem_pct": 74.2,
+      "disk_pct": 61.0,
+      "load_1m": 5.4,
+      "status": "critical"
+    },
+    {
+      "host": "demo-art-db-01",
+      "os": "linux",
+      "app": "demo-artifactory",
+      "cpu_pct": 54.1,
+      "mem_pct": 68.9,
+      "disk_pct": 93.5,
+      "load_1m": 2.1,
+      "status": "warning"
+    },
+    {
+      "host": "demo-jnk-ctl-01",
+      "os": "windows",
+      "app": "demo-jenkins",
+      "cpu_pct": 46.8,
+      "mem_pct": 58.3,
+      "disk_pct": 49.2,
+      "load_1m": 1.4,
+      "status": "healthy"
+    }
+  ],
+  "applications": [
+    {
+      "app": "demo-jenkins",
+      "http_rps": 142.5,
+      "p95_latency_ms": 284.0,
+      "error_rate_pct": 1.2,
+      "availability_pct": 99.4,
+      "status": "warning"
+    },
+    {
+      "app": "demo-artifactory",
+      "http_rps": 88.0,
+      "p95_latency_ms": 190.5,
+      "error_rate_pct": 0.4,
+      "availability_pct": 99.8,
+      "status": "healthy"
+    },
+    {
+      "app": "demo-sonarqube",
+      "http_rps": 24.1,
+      "p95_latency_ms": 1850.0,
+      "error_rate_pct": 8.5,
+      "availability_pct": 94.2,
+      "status": "critical"
+    }
+  ],
+  "infrastructure": {
+    "databases": {
+      "postgres_connections_pct": 71.5,
+      "postgres_slow_queries_per_min": 4.0
+    },
+    "kubernetes": {
+      "pods_running": 42,
+      "pods_crashloop": 1,
+      "node_cpu_pct": 62.4
+    },
+    "avi_vips": {
+      "total": 4,
+      "healthy": 3,
+      "degraded": 1
+    },
+    "nas": {
+      "total_used_pct": 84.2,
+      "latency_ms": 14.6
+    }
+  }
+}

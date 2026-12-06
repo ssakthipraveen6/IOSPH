@@ -26,7 +26,15 @@ def tracing_hosts(app_id: str, inventory: Inventory) -> list[tuple[str, str]]:
     return out
 
 
-def render_tracing_env(app_id: str, comp_id: str, host: str, inventory: Inventory, env_name: str, os_family: str) -> str:
+def render_tracing_env(
+    app_id: str,
+    comp_id: str,
+    host: str,
+    inventory: Inventory,
+    env_name: str,
+    os_family: str,
+    metrics_only: bool = False,
+) -> str:
     app = inventory.apps[app_id]
     tr = app.tracing
     jar = JAR_WINDOWS if os_family == "windows" else JAR_LINUX
@@ -39,14 +47,34 @@ def render_tracing_env(app_id: str, comp_id: str, host: str, inventory: Inventor
         f"OTEL_RESOURCE_ATTRIBUTES={attrs}",
         "OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318",
         "OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf",
-        "OTEL_TRACES_EXPORTER=otlp",
-        # SENTINEL's host agent already collects metrics and logs.
-        "OTEL_METRICS_EXPORTER=none",
+        f"OTEL_TRACES_EXPORTER={'none' if metrics_only else 'otlp'}",
+        f"OTEL_METRICS_EXPORTER={'otlp' if metrics_only else 'none'}",
         "OTEL_LOGS_EXPORTER=none",
-        "OTEL_TRACES_SAMPLER=parentbased_always_on",
-        # Keep request and response bodies, headers and SQL values out of spans.
-        "OTEL_INSTRUMENTATION_COMMON_DB_STATEMENT_SANITIZER_ENABLED=true",
-        "OTEL_INSTRUMENTATION_HTTP_SERVER_CAPTURE_REQUEST_HEADERS=",
-        "OTEL_INSTRUMENTATION_HTTP_CLIENT_CAPTURE_REQUEST_HEADERS=",
     ]
+    if metrics_only:
+        lines.append("OTEL_INSTRUMENTATION_RUNTIME_TELEMETRY_ENABLED=true")
+    else:
+        lines.extend(
+            [
+                "OTEL_TRACES_SAMPLER=parentbased_always_on",
+                "OTEL_INSTRUMENTATION_COMMON_DB_STATEMENT_SANITIZER_ENABLED=true",
+                "OTEL_INSTRUMENTATION_HTTP_SERVER_CAPTURE_REQUEST_HEADERS=",
+                "OTEL_INSTRUMENTATION_HTTP_CLIENT_CAPTURE_REQUEST_HEADERS=",
+            ]
+        )
     return "\n".join(lines) + "\n"
+
+
+def render_all_java_on_host(
+    app_id: str,
+    comp_id: str,
+    host: str,
+    inventory: Inventory,
+    env_name: str,
+    os_family: str,
+) -> str:
+    """Host-wide JAVA_TOOL_OPTIONS helper; only allowed for internal apps (refuses vendor apps)."""
+    app = inventory.apps[app_id]
+    if app.category != "internal":
+        raise ValueError(f"Refusing host-wide JAVA_TOOL_OPTIONS for vendor/non-internal app '{app_id}' (category={app.category})")
+    return render_tracing_env(app_id, comp_id, host, inventory, env_name, os_family, metrics_only=False)

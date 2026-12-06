@@ -136,9 +136,10 @@ class FixAction(BaseModel):
 
     id: SlugId
     title: str
-    type: Literal["jenkins", "winrm", "ssh"]
+    type: Literal["jenkins", "winrm", "ssh", "profile"]
     target: str
     risk: Literal["low", "normal"] = "normal"
+    process: str | None = None
 
 
 class TargetVersion(BaseModel):
@@ -147,6 +148,16 @@ class TargetVersion(BaseModel):
     category: str
     role: str | None = None
     version: str
+
+
+class LogField(BaseModel):
+    """Structured field extraction rule for an application's logs."""
+
+    name: SlugId
+    kind: Literal["json", "kv", "regex"] = "kv"
+    source: str = "message"
+    pattern: str | None = None
+    materialize: bool = False
 
 
 class LogRule(BaseModel):
@@ -195,6 +206,14 @@ class AppEndpoints(BaseModel):
     version: dict[str, ApiField] = Field(default_factory=dict)
     licence: LicenceEndpoint | None = None
     members: dict[str, MembersEndpoint] = Field(default_factory=dict)  # node group id -> endpoint
+
+
+class JvmConfig(BaseModel):
+    enabled: bool = False
+    mode: Literal["agent", "jmx"] = "agent"
+    components: list[str] = Field(default_factory=list)
+    jmx_port: int | None = Field(default=None, ge=1, le=65535)
+    secret: str | None = None
 
 
 class TracingConfig(BaseModel):
@@ -314,11 +333,14 @@ class AppFile(BaseModel):
     fix_actions: list[FixAction] = Field(default_factory=list)
     target_versions: list[TargetVersion] = Field(default_factory=list)
     log_rules: list[LogRule] = Field(default_factory=list)
+    log_fields: list[LogField] = Field(default_factory=list)
     endpoints: AppEndpoints = Field(default_factory=AppEndpoints)
     tracing: TracingConfig = Field(default_factory=TracingConfig)
     issues: IssuesConfig = Field(default_factory=IssuesConfig)
     journeys: list[Journey] = Field(default_factory=list)
     dynatrace: DynatraceConfig = Field(default_factory=DynatraceConfig)
+    processes: list[str] = Field(default_factory=list)
+    jvm: "JvmConfig" = Field(default_factory=lambda: JvmConfig())
 
     model_config = {"populate_by_name": True}
 

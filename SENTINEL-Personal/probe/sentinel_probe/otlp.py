@@ -59,12 +59,17 @@ def build_metrics_payload(
     }
 
 
+# OTLP severity numbers; the agent's filter/minlevel lets the probe's scope through whatever the level.
+_SEVERITY_NUMBER = {"DEBUG": 5, "INFO": 9, "WARN": 13, "WARNING": 13, "ERROR": 17, "CRITICAL": 21, "FATAL": 21}
+
+
 def build_logs_payload(events: list[dict[str, Any]], host: str, app: str) -> dict[str, Any]:
     now_ns = _nanos()
     records = [
         {
             "timeUnixNano": now_ns,
-            "severityText": "INFO",
+            "severityText": str(ev.get("severity") or "INFO").upper(),
+            "severityNumber": _SEVERITY_NUMBER.get(str(ev.get("severity") or "INFO").upper(), 9),
             "body": {"stringValue": json.dumps(ev)},
             "attributes": _attrs({k: str(v) for k, v in ev.items()}),
         }

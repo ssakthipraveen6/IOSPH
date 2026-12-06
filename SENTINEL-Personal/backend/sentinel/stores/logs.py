@@ -1,6 +1,6 @@
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 import threading
 import time
 from typing import Any, Protocol
@@ -31,6 +31,13 @@ LEVEL_SYNONYMS = {
     "ERROR": ["ERR", "ERROR"],
     "FATAL": ["FATAL", "CRITICAL"],
 }
+
+
+def _utc(value: Any) -> Any:
+    """ClickHouse returns naive datetimes (server time, UTC); callers compare with aware ones."""
+    if isinstance(value, datetime):
+        return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+    return value
 
 
 @dataclass
@@ -70,6 +77,16 @@ class PatternCount:
     count_24h: int
     first_seen: datetime | None
     last_seen: datetime | None
+
+
+@dataclass(frozen=True)
+class CountRow:
+    """Bucketed total and error counts grouped by resource dimensions."""
+
+    bucket: datetime
+    key: tuple[str, ...]
+    total: int
+    errors: int
 
 
 class LogStore(Protocol):
@@ -161,7 +178,7 @@ class ClickHouseLogStore:
         self.username = username
         self.password = password
         self._client_factory = client_factory or clickhouse_connect.get_client
-        self._pool = pool or NodePool(self.urls, retry_s=retry_s)
+        self._pool = pool or NodePool(self.urls, retry_s=retry_s, all_dead_cooldown_s=5.0)
         self._connect_timeout = connect_timeout
         self._read_timeout = read_timeout
         self._clients: dict[str, Any] = {}
@@ -214,7 +231,7 @@ class ClickHouseLogStore:
             f"SELECT toStartOfInterval(Timestamp, toIntervalSecond({{step:UInt32}})) AS bucket, count() "
             f"FROM {self.database}.otel_logs WHERE {where} GROUP BY bucket ORDER BY bucket"
         )
-        return [(row[0], int(row[1])) for row in self._query(sql, params).result_rows]
+        return [(_utc(row[0]), int(row[1])) for row in self._query(sql, params).result_rows]
 
     def facets(self, q: LogQuery, top: int = 10) -> dict[str, list[tuple[str, int]]]:
         """Most common app, component, host and level among the matching lines."""
@@ -260,14 +277,44 @@ class ClickHouseLogStore:
             base = idx * 4
             c15 = int(row[base]) if len(row) > base else 0
             c24 = int(row[base + 1]) if len(row) > base + 1 else 0
-            first_seen = row[base + 2] if c24 > 0 and len(row) > base + 2 else None
-            last_seen = row[base + 3] if c24 > 0 and len(row) > base + 3 else None
+            first_seen = _utc(row[base + 2]) if c24 > 0 and len(row) > base + 2 else None
+            last_seen = _utc(row[base + 3]) if c24 > 0 and len(row) > base + 3 else None
             out[pid] = PatternCount(
                 count_15m=c15,
                 count_24h=c24,
                 first_seen=first_seen,
                 last_seen=last_seen,
             )
+        return out
+
+    def counts(self, q: LogQuery, by: list[str], step_seconds: int = 300) -> list[CountRow]:
+        """Return time-bucketed total and error counts grouped by ``by`` ('app', 'component', 'host')."""
+        dim_map = {
+            "app": "ResourceAttributes['sentinel.app']",
+            "component": "ResourceAttributes['sentinel.component']",
+            "host": "ResourceAttributes['host.name']",
+        }
+        dims = [dim_map[k] for k in by if k in dim_map]
+        step = max(60, int(step_seconds))
+        where, params = build_where(q)
+        params["step"] = step
+        bucket_expr = "toStartOfInterval(Timestamp, INTERVAL {step:Int32} SECOND) AS bucket"
+        select_cols = [
+            bucket_expr,
+            *dims,
+            "count() AS total",
+            "countIf(SeverityNumber >= 17 OR upper(SeverityText) IN ('ERROR', 'FATAL', 'CRITICAL')) AS errors",
+        ]
+        group_cols = ["bucket", *dims]
+        sql = f"SELECT {', '.join(select_cols)} FROM {self.database}.otel_logs WHERE {where} GROUP BY {', '.join(group_cols)} ORDER BY bucket ASC"
+        rows = self._query(sql, params).result_rows
+        out: list[CountRow] = []
+        for row in rows:
+            bucket = _utc(row[0])
+            key = tuple(str(v or "") for v in row[1 : 1 + len(dims)])
+            total = int(row[1 + len(dims)])
+            errors = int(row[2 + len(dims)])
+            out.append(CountRow(bucket=bucket, key=key, total=total, errors=errors))
         return out
 
     def search(self, q: LogQuery) -> list[LogLine]:
@@ -280,7 +327,7 @@ class ClickHouseLogStore:
             res_map = dict(res_attrs or {})
             lines.append(
                 LogLine(
-                    at=ts,
+                    at=_utc(ts),
                     app=str(res_map.get("sentinel.app", "")),
                     component=str(res_map.get("sentinel.component", "")),
                     host=str(res_map.get("host.name", "")),

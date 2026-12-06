@@ -269,6 +269,7 @@ def correlate(
     ldap_slow_shared: set[str] | None = None,
     dep_map: DependencyMap | None = None,
     settings: CorrelationSettings | None = None,
+    anomalies: list[Any] | None = None,
 ) -> list[Problem]:
     """Group related alerts that start close together into Problems with ranked root candidates.
 
@@ -346,6 +347,26 @@ def correlate(
 
     for grp in groups:
         problems.append(_problem_for_group(grp, ctx, changes, inventory, switches, host_changes, vip_local_stats, existing_by_root))
+    if anomalies and dep_map is not None:
+        from sentinel.correlate.rootcause import rank as rank_causes
+
+        for prob in problems:
+            if not prob.affected_apps:
+                continue
+            has_anom_alert = any(a.rule_id.startswith("anomaly/") for a in active_firing if a.id in prob.alerts)
+            if not has_anom_alert:
+                continue
+            ranked = rank_causes(f"app:{prob.affected_apps[0]}", dep_map, anomalies, changes)
+            for rc in ranked[:3]:
+                cid = rc.node.split(":", 1)[-1] if ":" in rc.node else rc.node
+                existing_cand = next((c for c in prob.candidates if c.component_id == cid), None)
+                if existing_cand is not None:
+                    existing_cand.reasons.append(f"anomaly_timing: {rc.evidence}")
+                    existing_cand.score = round(existing_cand.score + rc.score, 2)
+                else:
+                    prob.candidates.append(Candidate(component_id=cid, score=rc.score, reasons=[f"anomaly_timing: {rc.evidence}"]))
+            prob.candidates.sort(key=lambda c: c.score, reverse=True)
+
     return problems
 
 

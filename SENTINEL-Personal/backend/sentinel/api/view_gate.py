@@ -41,7 +41,6 @@ API_VIEWS: dict[str, tuple[str, ...]] = {
     "/api/status": ("status",),
     "/api/maintenance": ("maintenance",),
     "/api/fleet": ("collectors",),
-    "/api/demo": ("demo",),
     "/api/estate": ("home",),
     "/api/topology": ("home",),
 }

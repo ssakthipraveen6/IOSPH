@@ -82,11 +82,16 @@ def test_down_rule_does_not_fire_from_another_apps_series(tmp_path):
     assert "jenkins_api_down" not in fired
 
 
-def test_failed_pack_poll_records_pack_up_zero(tmp_path):
+def test_failed_pack_poll_records_pack_up_zero(tmp_path, monkeypatch):
+    import sentinel.jobs.registry as reg
+
     ctx, written = _make_ctx(tmp_path)
+    # The secret reads fine, the API call fails: an outage, so pack_up = 0.
+    # (A secret that cannot be read is "not set up", see test_e2e_fixes_1206.)
+    monkeypatch.setattr(reg, "get_secret", lambda _n: "user:token")
 
     def boom(_req):
-        raise RuntimeError("token missing")
+        raise RuntimeError("connection reset by peer")
 
     ctx.http_factory = lambda: httpx.Client(transport=httpx.MockTransport(boom))
     _poll_packs(ctx)

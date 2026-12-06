@@ -1,5 +1,7 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { apiFetch } from "../../api/client";
+import { nodePath } from "../../shared/EntityLink";
 import { readApiError } from "../../shared/useApi";
 
 /** Mark SENTINEL's root right or wrong; when wrong, say what the real root was. Verdicts tune correlation. */
@@ -69,6 +71,11 @@ export function VerdictPanel({
           <button type="button" disabled={busy || !root.trim()} style={btn} onClick={() => void send("rejected", root.trim())}>
             Save
           </button>
+          {nodePath(root.trim()) && (
+            <Link to={nodePath(root.trim())!} style={{ fontSize: 12, color: "var(--brand)", fontWeight: 600 }}>
+              Open →
+            </Link>
+          )}
         </span>
       )}
       {error && (

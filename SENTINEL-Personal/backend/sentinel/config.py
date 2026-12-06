@@ -76,7 +76,7 @@ class Settings(BaseSettings):
     clickhouse_nodes: list[str] = ["http://localhost:8123", "http://localhost:8124"]
     clickhouse_cluster: str = "sentinel"
     # API and worker read logs as clickhouse_read_user (SELECT only); the gateway writes
-    # as clickhouse_write_user. Both users are created by deploy/clickhouse/install-rhel.sh.
+    # as clickhouse_write_user. Both users are created by pre-req/03-clickhouse-rhel/install-rhel.sh.
     clickhouse_user: str = "sentinel_ro"  # kept for older env files; same as clickhouse_read_user
     clickhouse_read_user: str = "sentinel_ro"
     clickhouse_password_secret: str = "clickhouse-password"
@@ -126,6 +126,9 @@ class Settings(BaseSettings):
         "sentinel-managers": "manager",
         "sentinel-admins": "admin",
     }
+    # Default role member lists (extend in sentinel.env as JSON arrays, e.g. SENTINEL_ADMIN_USERS='["dev","admin","alice"]').
+    admin_users: list[str] = ["dev", "admin"]
+    viewer_users: list[str] = ["user"]
 
     # Single sign-on with OpenID Connect (ADFS, Entra ID, Ping, Keycloak ...). Password
     # sign-in through LDAP stays available. Roles come from the token's groups claim,
@@ -182,6 +185,10 @@ class Settings(BaseSettings):
     escalation_after_min: int = 15
     # How often app size counts (repositories, projects, controllers) are read from each app's API.
     app_counts_interval_s: int = 900
+    # Endpoints still holding the shipped example value (example.internal, FILL, changeme) are
+    # not polled and raise no "down" alerts; Data readiness lists them as not configured.
+    # Set true only for test rigs that answer on example hosts.
+    alert_on_placeholder_endpoints: bool = False
     oncall_region: str = "UTC"
     # The on-call rota workbook on the wiki (e.g. a Confluence attachment download URL).
     # When set, the sync_rota job reads it every rota_sync_interval_s, like an upload.
@@ -206,6 +213,7 @@ class Settings(BaseSettings):
     github_token_secret: str = "github-issues-token"
     issues_sync_interval_s: int = 900
     issues_max_per_app: int = 500
+    series_budget: int = 2_000_000
     # Optional Dynatrace problem feed (read only, token scope problems.read). Empty URL = off.
     # SaaS: https://<env>.live.dynatrace.com ; Managed: https://<host>/e/<environment-id>
     dynatrace_url: str = ""
@@ -240,5 +248,11 @@ class Settings(BaseSettings):
     jenkins_url: str = ""
     jenkins_user_secret: str = ""
     jenkins_token_secret: str = ""
+
+    chatops_enabled: bool = False
+    chatops_provider: Literal["teams", "slack"] = "slack"
+    chatops_webhook_url_secret: str = "chatops-webhook-url"
+    chatops_signing_secret: str = "chatops-signing-secret"
+    chatops_channel_by_app: dict[str, str] = {}
 
     ui_max_phase: int = 3

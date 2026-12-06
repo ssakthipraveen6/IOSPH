@@ -122,6 +122,8 @@ def pack_for(app_id: str) -> AppPack:
 
 def load_rules_yaml(path: Path) -> list[AlertRule]:
     """Load AlertRule list from a pack's rules.yaml file."""
+    if not path.exists():
+        return []
     raw = yaml.safe_load(path.read_text(encoding="utf-8")) or []
     return [AlertRule(**item) for item in raw]
 
@@ -328,3 +330,27 @@ def safe_poll(
                 reason=str(exc),
             )
         ]
+
+
+def http_check(
+    app: AppFile,
+    http: httpx.Client,
+    get_secret: Callable[[str], str],
+    path: str,
+    not_configured: str,
+    ok_status: tuple[int, int] = (200, 200),
+    body_contains: str | None = None,
+) -> PackCheck:
+    """Shared pack health check: GET <app URL><path> with the app's auth.
+
+    Healthy when the status is within ``ok_status`` (inclusive) and, if given, the body contains
+    ``body_contains``. No URL gives ``not_configured``; a connection error gives ``error``."""
+    base, headers, auth = resolve_url_and_auth(app, get_secret)
+    if not base:
+        return PackCheck(True, "not_configured", not_configured)
+    try:
+        resp = http.get(f"{base}{path}", headers=headers, auth=auth)
+    except httpx.HTTPError as exc:
+        return PackCheck(False, "error", str(exc))
+    ok = ok_status[0] <= resp.status_code <= ok_status[1] and (body_contains is None or body_contains in resp.text)
+    return PackCheck(ok, "ok" if ok else "error", f"HTTP {resp.status_code}")

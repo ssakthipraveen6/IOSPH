@@ -63,11 +63,38 @@ def send_email(
     return True
 
 
+def _post_alert_card(alert: Any, settings: Any) -> None:
+    """Critical firing alerts also go to Slack/Teams with an Acknowledge button (when ChatOps is on)."""
+    if not getattr(settings, "chatops_enabled", False):
+        return
+    if getattr(alert, "ended_at", None) or getattr(alert, "severity", "") != "critical":
+        return
+    if str(getattr(alert, "id", "")).startswith("demo-"):
+        return
+    from sentinel.notify.chat_send import build_alert_card, post_chat_card_async
+
+    comp = str(getattr(alert, "component_id", ""))
+    app = comp.split("/", 1)[0] if "/" in comp else comp
+    card = build_alert_card(
+        getattr(settings, "chatops_provider", "slack"),
+        str(alert.id),
+        f"{alert.rule_id} on {comp}",
+        app,
+        str(alert.severity),
+        public_url=getattr(settings, "public_url", "") or "",
+    )
+    post_chat_card_async(settings, card, app)
+
+
 def send(alert: Any, recipients: list[str], settings: Any = None) -> bool:
-    """Send an alert notification email."""
+    """Send an alert notification email (and a ChatOps card for critical alerts)."""
+    settings = settings or _default_settings()
+    try:
+        _post_alert_card(alert, settings)
+    except Exception:  # noqa: BLE001
+        logger.exception("ChatOps alert card failed")
     if not recipients:
         return False
-    settings = settings or _default_settings()
     state = "RESOLVED" if getattr(alert, "ended_at", None) else "FIRING"
     subject = f"[SENTINEL {alert.severity.upper()} {state}] {alert.component_id}: {alert.rule_id}"
     body = (

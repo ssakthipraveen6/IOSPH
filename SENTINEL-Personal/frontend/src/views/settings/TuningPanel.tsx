@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { apiFetch } from "../../api/client";
 import { Tile } from "../../shared/Tile";
 import { useApi } from "../../shared/useApi";
 
@@ -36,7 +38,18 @@ const WEIGHT_LABEL: Record<string, string> = {
 /** Correlation tuning: how often each kind of evidence pointed at the real root, from operators' verdicts. */
 export function TuningPanel() {
   const api = useApi<TuningResponse>("/api/correlation/tuning");
+  const anomApi = useApi<{ z_threshold?: number; mad_k?: number; ewma_alpha?: number; reset_at?: string }>("/api/anomalies/tuning");
+  const [anomStatus, setAnomStatus] = useState<string | null>(null);
+
+  async function resetAnomalyTuning() {
+    setAnomStatus(null);
+    const r = await apiFetch("/api/anomalies/tuning/reset", { method: "POST" });
+    setAnomStatus(r.ok ? "Anomaly tuning reset (audited)." : `HTTP ${r.status}`);
+    if (r.ok) anomApi.reload();
+  }
+
   return (
+    <>
     <Tile
       title="Correlation tuning"
       state={api}
@@ -90,5 +103,24 @@ export function TuningPanel() {
         </div>
       )}
     </Tile>
+    <div className="kpi-card" style={{ display: "flex", flexDirection: "column", gap: 8, fontSize: 13 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <strong>Anomaly detector tuning</strong>
+        <button
+          type="button"
+          onClick={() => void resetAnomalyTuning()}
+          style={{ padding: "4px 10px", borderRadius: 4, border: "1px solid var(--line)", background: "var(--panel)", color: "var(--text)", cursor: "pointer", fontSize: 12 }}
+        >
+          Reset anomaly tuning
+        </button>
+      </div>
+      {anomApi.data && (
+        <div style={{ color: "var(--muted)", fontSize: 12 }}>
+          Z-threshold: {anomApi.data.z_threshold ?? "—"} · MAD k: {anomApi.data.mad_k ?? "—"} · EWMA alpha: {anomApi.data.ewma_alpha ?? "—"}
+        </div>
+      )}
+      {anomStatus && <div style={{ fontSize: 12, color: "var(--ok)" }}>{anomStatus}</div>}
+    </div>
+    </>
   );
 }

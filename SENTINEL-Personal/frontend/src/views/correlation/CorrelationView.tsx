@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
+import { nodePath } from "../../shared/EntityLink";
 import { Tile } from "../../shared/Tile";
 import { useApi } from "../../shared/useApi";
 import { ViewFrame } from "../../shared/ViewFrame";
@@ -52,6 +53,7 @@ interface TimelineEvent {
   at: string | null;
   kind: "alert" | "change" | "host_change";
   item: string;
+  alert_id?: string;
   title: string;
   detail: string;
   ended_at?: string | null;
@@ -208,6 +210,18 @@ export function ChainDiagram({ chain }: { chain: CorrelationResponse["chain"] })
               {col.nodes.length === 0 && <div style={{ fontSize: 12, color: "var(--muted)" }}>None involved</div>}
               {col.nodes.map((n) => {
                 const st = ROLE_STYLE[n.role];
+                const to = nodePath(n.id);
+                const inner = (
+                  <>
+                    <div style={{ fontWeight: n.role === "context" ? 400 : 600, overflowWrap: "anywhere" }}>{n.label}</div>
+                    <div style={{ fontSize: 11, opacity: 0.8 }}>
+                      {KIND_LABEL[n.kind] ?? n.kind}
+                      {n.app && n.kind !== "app" ? ` · ${n.app}` : ""}
+                      {!n.declared ? " · not in inventory" : ""}
+                      {n.hidden_hosts > 0 ? ` · +${n.hidden_hosts} more servers` : ""}
+                    </div>
+                  </>
+                );
                 return (
                   <div
                     key={n.id}
@@ -219,13 +233,13 @@ export function ChainDiagram({ chain }: { chain: CorrelationResponse["chain"] })
                     title={`${KIND_LABEL[n.kind] ?? n.kind}: ${n.id}`}
                     style={{ border: st.border, background: st.background, color: st.color, borderRadius: 6, padding: "6px 8px", fontSize: 12 }}
                   >
-                    <div style={{ fontWeight: n.role === "context" ? 400 : 600, overflowWrap: "anywhere" }}>{n.label}</div>
-                    <div style={{ fontSize: 11, opacity: 0.8 }}>
-                      {KIND_LABEL[n.kind] ?? n.kind}
-                      {n.app && n.kind !== "app" ? ` · ${n.app}` : ""}
-                      {!n.declared ? " · not in inventory" : ""}
-                      {n.hidden_hosts > 0 ? ` · +${n.hidden_hosts} more servers` : ""}
-                    </div>
+                    {to ? (
+                      <Link to={to} style={{ color: "inherit", textDecoration: "none", display: "block" }}>
+                        {inner}
+                      </Link>
+                    ) : (
+                      inner
+                    )}
                   </div>
                 );
               })}
@@ -250,25 +264,34 @@ function Candidates({ items }: { items: Candidate[] }) {
   const top = Math.max(1, ...items.map((c) => c.score));
   return (
     <ol style={{ margin: 0, paddingLeft: 18, display: "flex", flexDirection: "column", gap: 10 }}>
-      {items.map((c) => (
-        <li key={`${c.rank}-${c.id}`} style={{ fontSize: 13 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-            <strong style={{ overflowWrap: "anywhere" }}>
-              {c.label}
-              {c.is_root ? " (chosen root)" : ""}
-            </strong>
-            <span style={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{c.score.toFixed(1)} pts</span>
-          </div>
-          <div aria-hidden="true" style={{ height: 6, borderRadius: 3, background: "var(--line)", margin: "4px 0" }}>
-            <div style={{ width: `${(Math.max(0, c.score) / top) * 100}%`, height: "100%", borderRadius: 3, background: c.is_root ? "var(--crit)" : "var(--muted)" }} />
-          </div>
-          <ul style={{ margin: 0, paddingLeft: 16, color: "var(--muted)", fontSize: 12 }}>
-            {c.reasons.map((r) => (
-              <li key={r}>{r}</li>
-            ))}
-          </ul>
-        </li>
-      ))}
+      {items.map((c) => {
+        const to = nodePath(c.id);
+        return (
+          <li key={`${c.rank}-${c.id}`} style={{ fontSize: 13 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+              <strong style={{ overflowWrap: "anywhere" }}>
+                {to ? (
+                  <Link to={to} style={{ color: "var(--brand)" }}>
+                    {c.label}
+                  </Link>
+                ) : (
+                  c.label
+                )}
+                {c.is_root ? " (chosen root)" : ""}
+              </strong>
+              <span style={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{c.score.toFixed(1)} pts</span>
+            </div>
+            <div aria-hidden="true" style={{ height: 6, borderRadius: 3, background: "var(--line)", margin: "4px 0" }}>
+              <div style={{ width: `${(Math.max(0, c.score) / top) * 100}%`, height: "100%", borderRadius: 3, background: c.is_root ? "var(--crit)" : "var(--muted)" }} />
+            </div>
+            <ul style={{ margin: 0, paddingLeft: 16, color: "var(--muted)", fontSize: 12 }}>
+              {c.reasons.map((r) => (
+                <li key={r}>{r}</li>
+              ))}
+            </ul>
+          </li>
+        );
+      })}
     </ol>
   );
 }
@@ -276,19 +299,46 @@ function Candidates({ items }: { items: Candidate[] }) {
 function Timeline({ start, events }: { start: string; events: TimelineEvent[] }) {
   return (
     <ol style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 8 }}>
-      {events.map((e, i) => (
-        <li key={`${e.kind}-${e.title}-${i}`} style={{ display: "grid", gridTemplateColumns: "76px 84px 1fr", gap: 8, fontSize: 12, alignItems: "baseline" }}>
-          <span style={{ fontVariantNumeric: "tabular-nums", color: "var(--muted)", whiteSpace: "nowrap" }} title={e.at ? new Date(e.at).toLocaleString() : ""}>
-            {minutesFrom(start, e.at)}
-          </span>
-          <span style={{ color: EVENT_COLOR[e.kind], fontWeight: 600 }}>{EVENT_LABEL[e.kind]}</span>
-          <span style={{ overflowWrap: "anywhere" }}>
-            <strong>{e.title}</strong> on {e.item}: {e.detail}
-            {e.likely_trigger ? " (likely trigger)" : ""}
-            {e.kind === "alert" && e.ended_at ? ", cleared" : ""}
-          </span>
-        </li>
-      ))}
+      {events.map((e, i) => {
+        const titleTo =
+          e.kind === "change"
+            ? `/changes?q=${encodeURIComponent(e.title)}`
+            : e.kind === "alert" && e.alert_id
+              ? `/alerts?id=${encodeURIComponent(e.alert_id)}`
+              : null;
+        const itemTo =
+          e.kind === "host_change" ? `/hosts/${encodeURIComponent(e.item)}` : nodePath(e.item);
+        return (
+          <li key={`${e.kind}-${e.title}-${i}`} style={{ display: "grid", gridTemplateColumns: "76px 84px 1fr", gap: 8, fontSize: 12, alignItems: "baseline" }}>
+            <span style={{ fontVariantNumeric: "tabular-nums", color: "var(--muted)", whiteSpace: "nowrap" }} title={e.at ? new Date(e.at).toLocaleString() : ""}>
+              {minutesFrom(start, e.at)}
+            </span>
+            <span style={{ color: EVENT_COLOR[e.kind], fontWeight: 600 }}>{EVENT_LABEL[e.kind]}</span>
+            <span style={{ overflowWrap: "anywhere" }}>
+              <strong>
+                {titleTo ? (
+                  <Link to={titleTo} style={{ color: "var(--brand)" }}>
+                    {e.title}
+                  </Link>
+                ) : (
+                  e.title
+                )}
+              </strong>{" "}
+              on{" "}
+              {itemTo ? (
+                <Link to={itemTo} style={{ color: "var(--brand)" }}>
+                  {e.item}
+                </Link>
+              ) : (
+                e.item
+              )}
+              : {e.detail}
+              {e.likely_trigger ? " (likely trigger)" : ""}
+              {e.kind === "alert" && e.ended_at ? ", cleared" : ""}
+            </span>
+          </li>
+        );
+      })}
     </ol>
   );
 }
@@ -300,12 +350,39 @@ function BlastRadius({ items, atRisk }: { items: BlastItem[]; atRisk: string[] }
     <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13, display: "flex", flexDirection: "column", gap: 4 }}>
       {items.map((b) => (
         <li key={b.app}>
-          <strong>{b.name}</strong> <span style={{ color: "var(--muted)" }}>shares {b.via.join(", ")}</span>
+          <strong>
+            <Link to={`/apps/${encodeURIComponent(b.app)}`} style={{ color: "var(--brand)" }}>
+              {b.name}
+            </Link>
+          </strong>{" "}
+          <span style={{ color: "var(--muted)" }}>
+            shares{" "}
+            {b.via.map((v, idx) => {
+              const vTo = nodePath(v);
+              return (
+                <span key={v}>
+                  {idx > 0 && ", "}
+                  {vTo ? (
+                    <Link to={vTo} style={{ color: "var(--brand)" }}>
+                      {v}
+                    </Link>
+                  ) : (
+                    v
+                  )}
+                </span>
+              );
+            })}
+          </span>
         </li>
       ))}
       {extra.map((a) => (
         <li key={a}>
-          <strong>{a}</strong> <span style={{ color: "var(--muted)" }}>depends on the root</span>
+          <strong>
+            <Link to={`/apps/${encodeURIComponent(a)}`} style={{ color: "var(--brand)" }}>
+              {a}
+            </Link>
+          </strong>{" "}
+          <span style={{ color: "var(--muted)" }}>depends on the root</span>
         </li>
       ))}
     </ul>
@@ -421,14 +498,61 @@ function ProblemsTab() {
                   p && (
                     <div style={{ display: "flex", flexWrap: "wrap", gap: "6px 22px", fontSize: 13 }}>
                       <span>
-                        Root: <strong>{p.root}</strong> ({p.layer})
+                        Root:{" "}
+                        <strong>
+                          {nodePath(p.root) ? (
+                            <Link to={nodePath(p.root)!} style={{ color: "var(--brand)" }}>
+                              {p.root}
+                            </Link>
+                          ) : (
+                            p.root
+                          )}
+                        </strong>{" "}
+                        ({p.layer})
                       </span>
                       <span>Confidence: {Math.round(p.confidence * 100)}%</span>
                       <span>Started: {new Date(p.started_at).toLocaleString()}</span>
                       <span>Alerts folded: {p.folded_alerts}</span>
-                      {p.likely_change && <span>Likely change: {p.likely_change}</span>}
-                      <span>Affected: {p.affected_apps.map(appName).join(", ") || "none"}</span>
-                      <span>At risk: {p.at_risk_apps.map(appName).join(", ") || "none"}</span>
+                      {p.likely_change && (
+                        <span>
+                          Likely change:{" "}
+                          <Link to={`/changes?q=${encodeURIComponent(p.likely_change)}`} style={{ color: "var(--brand)" }}>
+                            {p.likely_change}
+                          </Link>
+                        </span>
+                      )}
+                      <span>
+                        Affected:{" "}
+                        {p.affected_apps.length > 0
+                          ? p.affected_apps.map((raw, idx) => {
+                              const name = appName(raw);
+                              return (
+                                <span key={raw}>
+                                  {idx > 0 && ", "}
+                                  <Link to={`/apps/${encodeURIComponent(name)}`} style={{ color: "var(--brand)" }}>
+                                    {name}
+                                  </Link>
+                                </span>
+                              );
+                            })
+                          : "none"}
+                      </span>
+                      <span>
+                        At risk:{" "}
+                        {p.at_risk_apps.length > 0
+                          ? p.at_risk_apps.map((raw, idx) => {
+                              const name = appName(raw);
+                              return (
+                                <span key={raw}>
+                                  {idx > 0 && ", "}
+                                  <Link to={`/apps/${encodeURIComponent(name)}`} style={{ color: "var(--brand)" }}>
+                                    {name}
+                                  </Link>
+                                </span>
+                              );
+                            })
+                          : "none"}
+                      </span>
                     </div>
                   )
                 }

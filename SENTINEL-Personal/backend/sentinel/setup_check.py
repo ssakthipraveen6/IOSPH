@@ -19,6 +19,28 @@ from sentinel.config import Settings
 PLACEHOLDER = re.compile(r"FILL|example\.(internal|com)|\bchangeme\b", re.IGNORECASE)
 
 
+def is_placeholder(value: str | None) -> bool:
+    """True for a value still holding the shipped example text (FILL, example.internal, changeme)."""
+    return bool(value) and bool(PLACEHOLDER.search(str(value)))
+
+
+def all_placeholders(values) -> bool:
+    """True when there is at least one value and every one is still an example value."""
+    values = [v for v in (values or []) if v]
+    return bool(values) and all(is_placeholder(v) for v in values)
+
+
+def app_not_set_up(app, settings=None) -> bool:
+    """An app whose API URL components are all example values: not filled in yet.
+
+    Such apps are not polled and raise no outage alerts (Data readiness says why), unless
+    ``alert_on_placeholder_endpoints`` is set (test rigs that answer on example hosts).
+    """
+    if getattr(settings, "alert_on_placeholder_endpoints", False):
+        return False
+    return all_placeholders([h for c in app.components if c.kind == "url" for h in (c.hosts or [])])
+
+
 @dataclass
 class Gap:
     area: str  # settings | inventory | secrets | files

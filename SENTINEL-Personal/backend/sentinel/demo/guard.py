@@ -40,8 +40,9 @@ def hide_demo(rows: Iterable[T], key: Callable[[T], str | None]) -> list[T]:
 class EnvGuardedMetrics:
     """Proxy around MetricsClient that enforces sentinel_env isolation on unscoped queries."""
 
-    def __init__(self, inner: Any) -> None:
+    def __init__(self, inner: Any, demo_metrics: Any = None) -> None:
         self._inner = inner
+        self._demo_metrics = demo_metrics
 
     @property
     def _auth(self):
@@ -61,14 +62,31 @@ class EnvGuardedMetrics:
             return [f'{{sentinel_env="{DEMO_ENV}"}}']
         return [f'{{sentinel_env!="{DEMO_ENV}"}}']
 
+    def _target(self) -> Any:
+        if current_env.get() == DEMO_ENV and self._demo_metrics is not None:
+            return self._demo_metrics
+        return self._inner
+
+    def _get(self, path: str, params: dict | None = None) -> dict:
+        return self._target()._get(path, params)
+
+    def names(self, prefix: str = "") -> list[str]:
+        target = self._target()
+        fn = getattr(target, "names", None)
+        if callable(fn):
+            return fn(prefix)
+        return self.metric_names()
+
     def instant(self, query: str, extra_filters: list[str] | None = None) -> list[Sample]:
+        target = self._target()
         try:
-            return self._inner.instant(query, extra_filters=self._env_filters(extra_filters))
+            return target.instant(query, extra_filters=self._env_filters(extra_filters))
         except TypeError:
-            return self._inner.instant(query)
+            return target.instant(query)
 
     def instant_by_name(self, names: list[str], extra_filters: list[str] | None = None) -> dict[str, list[Sample]]:
-        fn = getattr(self._inner, "instant_by_name", None)
+        target = self._target()
+        fn = getattr(target, "instant_by_name", None)
         if callable(fn):
             try:
                 return fn(names, extra_filters=self._env_filters(extra_filters))
@@ -84,13 +102,15 @@ class EnvGuardedMetrics:
         step_seconds: int,
         extra_filters: list[str] | None = None,
     ) -> list[Series]:
+        target = self._target()
         try:
-            return self._inner.range(query, start, end, step_seconds, extra_filters=self._env_filters(extra_filters))
+            return target.range(query, start, end, step_seconds, extra_filters=self._env_filters(extra_filters))
         except TypeError:
-            return self._inner.range(query, start, end, step_seconds)
+            return target.range(query, start, end, step_seconds)
 
     def metric_names(self, extra_filters: list[str] | None = None) -> list[str]:
+        target = self._target()
         try:
-            return self._inner.metric_names(extra_filters=self._env_filters(extra_filters))
+            return target.metric_names(extra_filters=self._env_filters(extra_filters))
         except TypeError:
-            return self._inner.metric_names()
+            return target.metric_names()

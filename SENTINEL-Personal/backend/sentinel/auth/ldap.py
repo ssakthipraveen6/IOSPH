@@ -92,19 +92,38 @@ class LdapDirectory:
 
 
 class StagingFakeDirectory:
-    """Local staging-only fake directory accepting 'dev' in sentinel-admins."""
+    """Local staging-only fake directory with default admin ('admin', 'dev') and user ('user') roles."""
+
+    def __init__(
+        self,
+        admin_users: list[str] | None = None,
+        viewer_users: list[str] | None = None,
+    ) -> None:
+        self._admins = set(admin_users if admin_users is not None else ["dev", "admin"])
+        self._viewers = set(viewer_users if viewer_users is not None else ["user"])
 
     def authenticate(self, username: str, password: str) -> DirectoryUser:
-        if username == "dev" and password:
+        if not password:
+            raise BadCredentials("Invalid credentials")
+        if username in self._admins:
             return DirectoryUser(
-                username="dev",
-                display_name="Developer (Staging)",
-                email="dev@sentinel.local",
+                username=username,
+                display_name=username,
+                email=f"{username}@sentinel.local",
                 groups=["sentinel-admins"],
+            )
+        if username in self._viewers:
+            return DirectoryUser(
+                username=username,
+                display_name=username,
+                email=f"{username}@sentinel.local",
+                groups=["sentinel-viewers"],
             )
         raise BadCredentials("Invalid credentials")
 
     def groups(self, username: str) -> list[str]:
-        if username == "dev":
+        if username in self._admins:
             return ["sentinel-admins"]
+        if username in self._viewers:
+            return ["sentinel-viewers"]
         return []

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { apiFetch } from "../../api/client";
 import { DataTable } from "../../shared/DataTable";
 import { EntityLink } from "../../shared/EntityLink";
+import { TimeSeries, type SeriesData } from "../../shared/TimeSeries";
 import { readApiError, useApi } from "../../shared/useApi";
 import { ViewFrame } from "../../shared/ViewFrame";
 
@@ -55,6 +56,7 @@ function UpCell({ up }: { up: boolean }) {
 export function PlatformHealthView() {
   const { data, error, loading } = useApi<PlatformData>("/api/platform");
   const collectorsApi = useApi<{ collectors?: CollectorRow[] }>("/api/collectors");
+  const seriesApi = useApi<{ series?: SeriesData[] }>("/api/platform/series");
   const [doctorChecks, setDoctorChecks] = useState<DoctorCheck[] | null>(null);
   const [doctorError, setDoctorError] = useState<string | null>(null);
 
@@ -101,6 +103,12 @@ export function PlatformHealthView() {
         </button>
       }
     >
+      {(seriesApi.data?.series ?? []).length > 0 && (
+        <div className="kpi-card">
+          <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>Platform request &amp; store latency</div>
+          <TimeSeries series={seriesApi.data?.series ?? []} unit="ms" height={150} />
+        </div>
+      )}
       {doctorChecks && (
         <div style={{ background: "var(--panel)", border: "1px solid var(--line)", borderRadius: 8, padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
           <div style={{ fontSize: 14, fontWeight: 700 }}>Self-check results</div>

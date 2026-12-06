@@ -26,6 +26,7 @@ from sentinel.db import get_session
 from sentinel.envscope import request_scope
 from sentinel.inventory.depmap import DependencyMap, build_dependency_map
 from sentinel.inventory.loader import Inventory
+from sentinel.timeutil import iso_utc as _iso
 
 router = APIRouter(prefix="/api/correlation", tags=["correlation"])
 
@@ -36,14 +37,6 @@ LAYER_NAMES = ["Apps", "Components", "Infrastructure", "Shared services"]
 MAX_HOSTS_PER_ITEM = 6
 # How far after the problem start changes and host changes are still shown.
 AFTER_START = timedelta(hours=1)
-
-
-def _iso(dt: datetime | None) -> str | None:
-    if dt is None:
-        return None
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    return dt.isoformat().replace("+00:00", "Z")
 
 
 def _node_for(dep_map: DependencyMap, item: str) -> str | None:
@@ -186,6 +179,7 @@ def _timeline(problem: ProblemRow, inv: Inventory, session: Session) -> list[dic
         for a in session.scalars(select(AlertRow).where(AlertRow.id.in_(alert_ids))).all():
             events.append({
                 "at": _iso(a.started_at), "kind": "alert", "item": a.component_id,
+                "alert_id": a.id,
                 "title": a.rule_id, "detail": f"{a.severity}" + (f", value {a.last_value:g}" if a.last_value is not None else ""),
                 "ended_at": _iso(a.ended_at),
             })

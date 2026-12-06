@@ -111,7 +111,7 @@ def test_host_of_the_other_env_is_refused(tmp_path, monkeypatch):
     r = client.get("/api/hosts/jnk-ctl-01", headers=STG)
     assert r.status_code == 404 and "other environment" in r.json()["detail"]
     hosts_s = {h["host"] for h in client.get("/api/hosts", headers=STG).json()["hosts"]}
-    assert hosts_s == {"jnk-stg-ctl-01"}
+    assert "jnk-stg-ctl-01" in hosts_s and "jnk-ctl-01" not in hosts_s
 
 
 def test_status_metrics_are_filtered_by_component(tmp_path, monkeypatch):

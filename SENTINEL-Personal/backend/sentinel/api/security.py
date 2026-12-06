@@ -64,6 +64,33 @@ def get_security_overview(
     db_age = trivy_db_age_days(Path(db_dir), now)
     db_stale = bool(db_age is not None and db_age > 14)
 
+    inv = request.app.state.inventory_store.current
+    vip_apps = {cid.split("/", 1)[0] for cid, c in inv.components.items() if c.kind == "avi_vs" and c.enabled}
+    runtime_pkgs = {"openssl", "java", "openjdk", "python", "python3", "node", "nginx", "httpd", "postgres", "postgresql", "git"}
+
+    def _exposure(f: CveFindingRow) -> tuple[bool, str]:
+        has_vip = f.app in vip_apps
+        pkg_active = (f.package or "").lower() in runtime_pkgs
+        if has_vip and pkg_active:
+            return True, "vip"
+        if pkg_active or has_vip:
+            return True, "internal"
+        return False, "dormant"
+
+    enriched = []
+    for f in open_findings:
+        if f.severity not in ("CRITICAL", "HIGH"):
+            continue
+        reachable, exposure = _exposure(f)
+        enriched.append((f, reachable, exposure))
+
+    enriched.sort(
+        key=lambda item: (
+            0 if item[1] else 1,
+            0 if item[0].severity == "CRITICAL" else 1,
+            -(item[0].cvss or 0.0),
+        )
+    )
     top_findings = [
         {
             "host": f.host,
@@ -74,10 +101,11 @@ def get_security_overview(
             "cve": f.cve,
             "severity": f.severity,
             "cvss": f.cvss,
+            "reachable": reachable,
+            "exposure": exposure,
         }
-        for f in sorted(open_findings, key=lambda x: (0 if x.severity == "CRITICAL" else 1, -(x.cvss or 0.0)))
-        if f.severity in ("CRITICAL", "HIGH")
-    ][:100]
+        for f, reachable, exposure in enriched[:100]
+    ]
 
     return {
         "tiles": {

@@ -9,7 +9,7 @@ import zlib
 
 from sentinel.envscope import current_env
 from sentinel.inventory.loader import InventoryStore
-from sentinel.stores.logs import LEVEL_CANONICAL, LEVEL_ORDER, LogLine, LogQuery, LogStore, PatternCount
+from sentinel.stores.logs import LEVEL_CANONICAL, LEVEL_ORDER, CountRow, LogLine, LogQuery, LogStore, PatternCount
 
 _SAMPLE_MESSAGES = [
     ("INFO", "Request completed in 42ms status=200"),
@@ -135,6 +135,26 @@ class DemoLogStore:
             )
         return out
 
+    def counts(self, q: LogQuery, by: list[str], step_seconds: int = 300) -> list[CountRow]:
+        lines = self._generate_all(q)
+        step = max(60, int(step_seconds))
+        buckets: dict[tuple[int, tuple[str, ...]], list[int]] = {}
+        for ln in lines:
+            b_ts = int(ln.at.timestamp()) // step * step
+            key = tuple(
+                ln.app if k == "app" else ln.component if k == "component" else ln.host if k == "host" else ""
+                for k in by
+                if k in ("app", "component", "host")
+            )
+            acc = buckets.setdefault((b_ts, key), [0, 0])
+            acc[0] += 1
+            if ln.level.upper() in ("ERROR", "FATAL", "CRITICAL"):
+                acc[1] += 1
+        out: list[CountRow] = []
+        for (b_ts, key), (tot, err) in sorted(buckets.items()):
+            out.append(CountRow(bucket=datetime.fromtimestamp(b_ts, tz=timezone.utc), key=key, total=tot, errors=err))
+        return out
+
 
 class EnvRoutedLogStore:
     """Routes log queries to DemoLogStore in stg_demo and the real LogStore otherwise."""
@@ -159,3 +179,6 @@ class EnvRoutedLogStore:
         self, q: LogQuery, patterns: dict[str, str], since_short: datetime
     ) -> dict[str, PatternCount]:
         return self._target().pattern_counts(q, patterns, since_short)
+
+    def counts(self, q: LogQuery, by: list[str], step_seconds: int = 300) -> list[CountRow]:
+        return self._target().counts(q, by, step_seconds=step_seconds)

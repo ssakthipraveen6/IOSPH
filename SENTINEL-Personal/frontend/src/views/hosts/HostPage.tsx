@@ -1,11 +1,32 @@
 import { useState } from "react";
-import { useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { CapacityBar } from "../../shared/CapacityBar";
 import { FixRequestButton } from "../../shared/FixRequestButton";
 import { ScopedChanges } from "../../shared/ScopedChanges";
 import { ScopedLogs } from "../../shared/ScopedLogs";
+import { StatTile } from "../../shared/StatTile";
 import { Tile } from "../../shared/Tile";
+import { TimeSeries, type SeriesData } from "../../shared/TimeSeries";
 import { useApi } from "../../shared/useApi";
+import { useTimeRange } from "../../shared/useTimeRange";
+
+interface QueryResult {
+  results: Array<{ query: string; series: Array<{ labels: Record<string, string>; points: [number, number][] }> }>;
+}
+
+// The same metrics the Hosts list reads, for one host, as lines over the chosen time range.
+function hostQueries(host: string): Record<string, string> {
+  const h = `host_name="${host.replace(/["\\]/g, "")}"`;
+  return {
+    CPU: `100 * (1 - avg(rate({__name__=~"system_cpu_time(_seconds_total)?",state="idle",${h}}[5m])))`,
+    Memory: `max({__name__=~"system_memory_utilization(_ratio)?",state="used",${h}}) * 100`,
+    "Fullest disk": `max({__name__=~"system_filesystem_utilization(_ratio)?",${h}}) * 100`,
+  };
+}
+
+function tone(pct: number | null | undefined) {
+  return pct == null ? undefined : pct >= 95 ? "crit" : pct >= 85 ? "warn" : "ok";
+}
 
 interface DiskRow {
   mount: string;
@@ -19,6 +40,8 @@ interface HostDetail {
   os: string | null;
   cpu_per_core: Array<{ cpu?: string; core?: string | number; pct: number }>;
   disks: DiskRow[];
+  memory?: { used_pct?: number };
+  network?: { bytes_per_sec?: number };
   top_processes: Array<{ name: string; cpu: number; mem: number }>;
   services_down: string[];
   fix_actions: Array<{ id: string; title: string; disabled: boolean; component_id?: string }>;
@@ -32,9 +55,39 @@ export function HostPage() {
   const data = hostApi.data;
   const sortedDisks = [...(data?.disks ?? [])].sort((a, b) => b.used_pct - a.used_pct);
 
+  const { from, to } = useTimeRange();
+  const queries = hostQueries(host ?? "");
+  // Wait for the host itself so a missing host does not also fire metric queries.
+  const seriesApi = useApi<QueryResult>(
+    data
+      ? `/api/metrics/query?${new URLSearchParams([
+          ...Object.values(queries).map((q) => ["q", q]),
+          ["from", from.toISOString()],
+          ["to", to.toISOString()],
+        ])}`
+      : null
+  );
+  const lines: SeriesData[] = Object.keys(queries).map((label, i) => ({
+    label,
+    points: seriesApi.data?.results[i]?.series[0]?.points ?? [],
+  }));
+  const cores = data?.cpu_per_core ?? [];
+  const cpuNow = cores.length ? Math.round(cores.reduce((a, c) => a + c.pct, 0) / cores.length) : null;
+  const memNow = data?.memory?.used_pct != null ? Math.round(data.memory.used_pct) : null;
+  const diskNow = sortedDisks[0] ? Math.round(sortedDisks[0].used_pct) : null;
+  const net = data?.network?.bytes_per_sec;
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-      <h2 style={{ margin: 0, fontSize: 20 }}>{data?.host ?? host ?? ""}</h2>
+      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+        <h2 style={{ margin: 0, fontSize: 20 }}>{data?.host ?? host ?? ""}</h2>
+        <Link to="/maintenance" style={{ marginLeft: "auto", fontSize: 12, color: "var(--muted)" }}>
+          Maintenance
+        </Link>
+        <Link to="/features" style={{ fontSize: 12, color: "var(--muted)" }}>
+          Switches
+        </Link>
+      </div>
 
       {hostApi.error && !data && (
         <div role="alert" style={{ color: "var(--crit)", fontSize: 13 }}>{hostApi.error}</div>
@@ -63,6 +116,30 @@ export function HostPage() {
 
       {tab === "resources" && (
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 12 }}>
+            <StatTile label="CPU now" value={cpuNow} unit="%" hint={`${cores.length} core(s)`} tone={tone(cpuNow)} loading={hostApi.loading && !data} />
+            <StatTile label="Memory used" value={memNow} unit="%" tone={tone(memNow)} loading={hostApi.loading && !data} />
+            <StatTile label="Fullest disk" value={diskNow} unit="%" hint={sortedDisks[0]?.mount} tone={tone(diskNow)} loading={hostApi.loading && !data} />
+            <StatTile
+              label="Network"
+              value={net == null ? null : net >= 1e6 ? (net / 1e6).toFixed(1) : (net / 1e3).toFixed(1)}
+              unit={net != null && net >= 1e6 ? " MB/s" : " KB/s"}
+              hint="In + out, last 5 min"
+              loading={hostApi.loading && !data}
+            />
+            <StatTile label="OS" value={data?.os ?? null} loading={hostApi.loading && !data} />
+          </div>
+
+          <Tile
+            title="CPU, memory and fullest disk over time (%)"
+            state={seriesApi}
+            minHeight={180}
+            isEmpty={() => lines.every((l) => l.points.length === 0)}
+            empty="No metric history for this host in the chosen time range"
+          >
+            {() => <TimeSeries series={lines} unit="%" height={200} />}
+          </Tile>
+
           <Tile title="CPU per core" state={hostApi} minHeight={48} empty="No CPU samples">
             {(d) => (
               <div data-testid="cpu-strip" style={{ display: "flex", flexWrap: "wrap", gap: 2 }}>

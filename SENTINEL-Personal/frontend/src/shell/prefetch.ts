@@ -10,6 +10,30 @@ export interface ViewPrefetchEntry {
 }
 
 export const VIEW_PREFETCH: Record<string, ViewPrefetchEntry> = {
+  favorites: {
+    chunk: () => import("../views/favorites/FavoritesView").then((m) => ({ default: m.FavoritesView })),
+    paths: [],
+  },
+  "infra-health": {
+    chunk: () => import("../views/infra/InfraHealthView").then((m) => ({ default: m.InfraHealthView })),
+    paths: ["/api/infra/overview"],
+  },
+  catalog: {
+    chunk: () => import("../views/catalog/CatalogView").then((m) => ({ default: m.CatalogView })),
+    paths: ["/api/infra/catalog"],
+  },
+  "console-overview": {
+    chunk: () => import("../views/console-overview/ConsoleOverviewView").then((m) => ({ default: m.ConsoleOverviewView })),
+    paths: ["/api/infra/console-overview"],
+  },
+  scorecard: {
+    chunk: () => import("../views/scorecard/ScorecardView").then((m) => ({ default: m.ScorecardView })),
+    paths: ["/api/scorecard"],
+  },
+  dependencies: {
+    chunk: () => import("../views/dependencies/DependenciesView").then((m) => ({ default: m.DependenciesView })),
+    paths: ["/api/estate/map", "/api/risks"],
+  },
   home: {
     chunk: () => import("../views/home/HomeView").then((m) => ({ default: m.HomeView })),
     paths: ["/api/health", "/api/estate", "/api/topology"],
@@ -24,7 +48,7 @@ export const VIEW_PREFETCH: Record<string, ViewPrefetchEntry> = {
   },
   services: {
     chunk: () => import("../views/traces/ServicesView").then((m) => ({ default: m.ServicesView })),
-    paths: ["/api/services"],
+    paths: ["/api/services?window_min=60"],
   },
   traces: {
     chunk: () => import("../views/traces/TracesView").then((m) => ({ default: m.TracesView })),
@@ -97,6 +121,10 @@ export const VIEW_PREFETCH: Record<string, ViewPrefetchEntry> = {
   logs: {
     chunk: () => import("../views/logs/LogsView").then((m) => ({ default: m.LogsView })),
     paths: ["/api/logs?", "/api/logs/facets?", "/api/logs/volume?"],
+  },
+  anomalies: {
+    chunk: () => import("../views/anomalies/AnomaliesView").then((m) => ({ default: m.AnomaliesView })),
+    paths: ["/api/anomalies?status=open"],
   },
   metrics: {
     chunk: () => import("../views/metrics/MetricsView").then((m) => ({ default: m.MetricsView })),
@@ -178,10 +206,6 @@ export const VIEW_PREFETCH: Record<string, ViewPrefetchEntry> = {
     chunk: () => import("../views/settings/SettingsView").then((m) => ({ default: m.SettingsView })),
     paths: ["/api/settings"],
   },
-  demo: {
-    chunk: () => import("../views/demo/DemoView").then((m) => ({ default: m.DemoView })),
-    paths: ["/api/demo/health", "/api/demo/problems"],
-  },
 };
 
 export function prefetchView(id: string, qc: QueryClient): void {
@@ -212,17 +236,31 @@ export function schedulePrefetchView(id: string, qc: QueryClient): void {
 }
 
 export function preloadAllChunks(qc: QueryClient): void {
-  const run = () => {
+  const run = async () => {
     for (const entry of Object.values(VIEW_PREFETCH)) {
       void entry.chunk().catch(() => {});
     }
-    prefetchView("home", qc);
-    prefetchView("apps", qc);
-    prefetchView("problems", qc);
+    const priority = ["home", "console-overview", "infra-health", "catalog", "apps", "hosts", "problems", "scorecard"];
+    // Skip views whose endpoints return 503 when optional stores (VictoriaMetrics / ClickHouse) are unconfigured.
+    const skipPrefetch = new Set(["services", "traces"]);
+    const rest = Object.keys(VIEW_PREFETCH).filter((id) => !priority.includes(id) && !skipPrefetch.has(id));
+    const queue = [...priority, ...rest];
+    // Let the active route's own queries settle before warming background routes.
+    await new Promise((r) => setTimeout(r, 1500));
+    const concurrency = 2;
+    let idx = 0;
+    async function worker() {
+      while (idx < queue.length) {
+        const id = queue[idx++];
+        prefetchView(id, qc);
+        await new Promise((r) => setTimeout(r, 120));
+      }
+    }
+    await Promise.all(Array.from({ length: concurrency }, () => worker()));
   };
   if (typeof window !== "undefined" && "requestIdleCallback" in window) {
-    (window as Window & { requestIdleCallback: (cb: () => void) => void }).requestIdleCallback(run);
+    (window as Window & { requestIdleCallback: (cb: () => void) => void }).requestIdleCallback(() => void run());
   } else {
-    setTimeout(run, 2000);
+    setTimeout(() => void run(), 1500);
   }
 }

@@ -1,4 +1,5 @@
 from collections.abc import Callable
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 import httpx
@@ -14,6 +15,7 @@ from sentinel.packs.base import (
     PackCheck,
     apply_log_pattern_overrides,
     apply_signal_overrides,
+    http_check,
     load_log_patterns_yaml,
     load_rules_yaml,
     register_pack,
@@ -22,9 +24,22 @@ from sentinel.packs.base import (
 )
 from sentinel.packs.artifactory.geo import replication_lag
 from sentinel.stores.metrics import Sample
+from sentinel.timeutil import parse_date_lenient
 
 # Replicated repositories checked per poll; each is one API call.
 MAX_REPLICATED_REPOS = 25
+
+
+def _used_pct(storageinfo: dict) -> float:
+    """Percent used from /api/storageinfo. Artifactory writes usedSpace as "46 TB (92.0%)"."""
+    used = str((storageinfo.get("fileStoreSummary") or {}).get("usedSpace", ""))
+    m = re.search(r"([\d.]+)\s*%", used)
+    if m:
+        return float(m.group(1))
+    try:
+        return float(storageinfo.get("storage_used_pct", 0.0))
+    except (TypeError, ValueError):
+        return 0.0
 
 
 class ArtifactoryPack:
@@ -47,12 +62,7 @@ class ArtifactoryPack:
         return apply_log_pattern_overrides(load_log_patterns_yaml(Path(__file__).parent / "logpatterns.yaml"), app)
 
     def healthcheck(self, app: AppFile, http: httpx.Client, get_secret: Callable[[str], str]) -> PackCheck:
-        base, headers, auth = resolve_url_and_auth(app, get_secret)
-        if not base:
-            return PackCheck(True, "not_configured", "No Artifactory URL configured")
-        resp = http.get(f"{base}/artifactory/api/system/ping", headers=headers, auth=auth)
-        ok = resp.status_code == 200 and "OK" in resp.text
-        return PackCheck(ok, "ok" if ok else "error", f"HTTP {resp.status_code}")
+        return http_check(app, http, get_secret, "/artifactory/api/system/ping", "No Artifactory URL configured", body_contains="OK")
 
     def poll(
         self,
@@ -70,7 +80,7 @@ class ArtifactoryPack:
             data = resp.json()
             summary = data.get("binariesSummary") or {}
             raw_pct = str(summary.get("binariesCount", "0"))
-            used_pct = float(data.get("fileStoreSummary", {}).get("usedSpace", "0").rstrip("%") or 0) if "%" in str(data.get("fileStoreSummary", {}).get("usedSpace", "")) else float(data.get("storage_used_pct", 0.0))
+            used_pct = _used_pct(data)
             _ = raw_pct
             labels = {"sentinel_app": app.app}
             return [
@@ -138,10 +148,10 @@ class ArtifactoryPack:
         expires_at = None
         days_left = 0
         if valid_through:
-            expires_at = datetime.fromisoformat(str(valid_through).replace("Z", "+00:00"))
-            if expires_at.tzinfo is None:
-                expires_at = expires_at.replace(tzinfo=timezone.utc)
-            days_left = max(0, int((expires_at - datetime.now(timezone.utc)).total_seconds() // 86400))
+            # Artifactory sends a written-out date ("Jun 18, 2027"), not ISO-8601.
+            expires_at = parse_date_lenient(valid_through)
+            if expires_at is not None:
+                days_left = max(0, int((expires_at - datetime.now(timezone.utc)).total_seconds() // 86400))
         return LicenceInfo(product="JFrog Artifactory", days_left=days_left, expires_at=expires_at, source="api")
 
     def group_members(

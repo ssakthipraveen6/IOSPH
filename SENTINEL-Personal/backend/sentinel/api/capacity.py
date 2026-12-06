@@ -52,20 +52,36 @@ def capacity_items(metrics: MetricsClient, scope, timeout_s: float, horizon_days
     start = end - timedelta(days=7)
     items: list[dict] = []
     cap_metrics = ("disk_used_pct", "mem_used_pct", "cpu_used_pct")
-    res = gather(
-        {m: (lambda metric=m: scoped_range(metrics, metric, start, end, 21600, scope)) for m in cap_metrics},
-        timeout_s=timeout_s,
-    )
+    from sentinel.health.host_pct import FS_UTIL, MEM_UTIL, cpu_busy_query
+
+    # The worker writes the *_used_pct series once a minute from host metrics. Until they
+    # have history (new install), read the same values straight from the host metrics.
+    direct = {
+        "disk_used_pct": f"100 * max by (host_name, mountpoint) ({FS_UTIL})",
+        "mem_used_pct": f"100 * max by (host_name) ({MEM_UTIL})",
+        "cpu_used_pct": cpu_busy_query("host_name"),
+    }
+
+    def _read(metric: str) -> list:
+        series = scoped_range(metrics, metric, start, end, 21600, scope)
+        # Under a day of history (4 points at 6 h steps) cannot give a trend yet.
+        if max((len(getattr(s, "points", []) or []) for s in series), default=0) < 4:
+            series = scoped_range(metrics, direct[metric], start, end, 21600, scope) or series
+        return series
+
+    res = gather({m: (lambda metric=m: _read(metric)) for m in cap_metrics}, timeout_s=timeout_s)
     for metric in cap_metrics:
         items_or_series = res[metric]
         if isinstance(items_or_series, StoreUnavailable):
             continue
         grouped: dict[tuple[str, str], list[Sample]] = defaultdict(list)
         for s in items_or_series:
-            host = s.labels.get("host") or s.labels.get("instance") or "unknown"
-            mount = s.labels.get("mount") or s.labels.get("device") or ""
+            host = s.labels.get("host") or s.labels.get("host_name") or s.labels.get("instance") or "unknown"
+            mount = s.labels.get("mount") or s.labels.get("mountpoint") or s.labels.get("device") or ""
             if hasattr(s, "points"):
                 for ts, val in s.points:
+                    if val != val:  # NaN
+                        continue
                     grouped[(host, mount)].append(Sample(labels=s.labels, value=val, at=ts, name=metric))
             else:
                 grouped[(host, mount)].append(s)

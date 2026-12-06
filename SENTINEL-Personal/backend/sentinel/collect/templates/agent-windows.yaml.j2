@@ -67,6 +67,18 @@ processors:
   memory_limiter:
     check_interval: 5s
     limit_mib: 256
+  filter/process_top:
+    error_mode: ignore
+    metrics:
+      datapoint:
+        - 'IsMatch(metric.name, "^process\\.") and not ({% for p in process_allowlist %}resource.attributes["process.executable.name"] == "{{ p }}"{% if not loop.last %} or {% endif %}{% endfor %})'
+  transform/process_trim:
+    error_mode: ignore
+    metric_statements:
+      - context: resource
+        statements:
+          - delete_key(attributes, "process.pid")
+          - delete_key(attributes, "process.command_line")
   resource/sentinel:
     attributes:
       - key: sentinel.app
@@ -95,14 +107,15 @@ processors:
           - 'set(severity_number, 17) where severity_text == "Error" or severity_text == "Critical"'
           - 'set(severity_number, 13) where severity_text == "Warning"'
           - 'set(severity_number, 9) where severity_text == "Information"'
+  # Probe events (file_changed, port checks) carry their own scope and always pass.
   filter/minlevel:
     error_mode: ignore
     logs:
       log_record:
 {% if keep_unparsed %}
-        - 'severity_number != 0 and severity_number < SEVERITY_NUMBER_{{ min_level }}'
+        - 'instrumentation_scope.name != "sentinel-probe" and (severity_number != 0 and severity_number < SEVERITY_NUMBER_{{ min_level }})'
 {% else %}
-        - 'severity_number == 0 or severity_number < SEVERITY_NUMBER_{{ min_level }}'
+        - 'instrumentation_scope.name != "sentinel-probe" and (severity_number == 0 or severity_number < SEVERITY_NUMBER_{{ min_level }})'
 {% endif %}
   batch:
     timeout: 10s
@@ -161,7 +174,7 @@ service:
   pipelines:
     metrics:
       receivers: [hostmetrics, windowsperfcounters/services, otlp]
-      processors: [memory_limiter, resource/sentinel, batch]
+      processors: [memory_limiter, filter/process_top, transform/process_trim, resource/sentinel, batch]
       exporters: [failover/metrics]
     logs:
       receivers: [otlp, windowseventlog/application, windowseventlog/system{% for path in file_paths %}, filelog/custom_{{ loop.index }}{% endfor %}]

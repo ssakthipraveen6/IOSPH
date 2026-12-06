@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { LoginPage } from "./LoginPage";
+import { ServiceUnavailablePage } from "./ServiceUnavailablePage";
 import { UserContext } from "./UserContext";
 import { useSession, type User } from "./useSession";
 
@@ -8,12 +9,16 @@ interface AuthGateProps {
 }
 
 export function AuthGate({ children }: AuthGateProps) {
-  const { user, status, signIn, signOut } = useSession();
+  const { user, status, signIn, signOut, retry } = useSession();
 
   if (status === "checking") {
     return (
       <div style={{ padding: 32, color: "var(--muted)" }}>Checking session…</div>
     );
+  }
+
+  if (status === "unavailable") {
+    return <ServiceUnavailablePage onRetry={() => void retry()} />;
   }
 
   if (status === "signed-out" || !user) {

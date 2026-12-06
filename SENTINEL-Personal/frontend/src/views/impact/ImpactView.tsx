@@ -2,6 +2,7 @@ import { useState } from "react";
 import { apiFetch } from "../../api/client";
 import { AiPanel } from "../../shared/AiPanel";
 import { EmptyState } from "../../shared/EmptyState";
+import { KpiStrip } from "../../shared/KpiStrip";
 import { readApiError, useApi } from "../../shared/useApi";
 import { ViewFrame } from "../../shared/ViewFrame";
 import { Topology } from "../home/Topology";
@@ -38,6 +39,13 @@ export function ImpactView() {
 
   return (
     <ViewFrame title="Impact" error={error ?? verdictError}>
+      <KpiStrip
+        items={[
+          { label: "Active Problems", value: problems.length, sublabel: "Root causes detected", tone: problems.length > 0 ? "crit" : "ok" },
+          { label: "Affected Roots", value: roots.length, sublabel: "Distinct components", tone: roots.length > 0 ? "warn" : "ok" },
+          { label: "Apps at Risk", value: atRisk.length, sublabel: "Downstream blast radius", tone: atRisk.length > 0 ? "warn" : "ok" },
+        ]}
+      />
       {(roots.length > 0 || atRisk.length > 0) && (
         <div
           role="status"

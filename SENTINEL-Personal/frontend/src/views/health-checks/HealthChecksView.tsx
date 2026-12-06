@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { DataTable } from "../../shared/DataTable";
 import { EmptyState } from "../../shared/EmptyState";
+import { KpiStrip } from "../../shared/KpiStrip";
 import { StatusPill, type HealthStatus } from "../../shared/StatusPill";
 import { useApi } from "../../shared/useApi";
 import { ViewFrame } from "../../shared/ViewFrame";
@@ -48,6 +49,10 @@ export function HealthChecksView() {
   const rows = checks.data?.checks ?? [];
   const failures = journeys.data?.failures ?? [];
   const runs = journeys.data?.runs ?? [];
+  const passingChecks = rows.filter((r) => r.status === "healthy").length;
+  const failingChecks = rows.filter((r) => r.status === "critical" || r.status === "warning").length;
+  const durations = rows.map((r) => r.duration_ms).filter((v): v is number => v !== null);
+  const avgDuration = durations.length ? `${Math.round(durations.reduce((a, b) => a + b, 0) / durations.length)} ms` : "—";
 
   return (
     <ViewFrame
@@ -91,26 +96,51 @@ export function HealthChecksView() {
         rows.length === 0 && !checks.loading ? (
           <EmptyState message="No health checks configured." />
         ) : (
-          <div style={{ overflowX: "auto" }}>
-            <DataTable
-              rows={rows}
-              columns={[
-                { key: "id", label: "Check" },
-                { key: "kind", label: "Kind" },
-                { key: "status", label: "Status", render: (r) => <StatusPill status={r.status} /> },
-                { key: "message", label: "Reason", render: (r) => r.message ?? "" },
-                {
-                  key: "duration_ms",
-                  label: "Response (ms)",
-                  render: (r) => (r.duration_ms == null ? "" : Math.round(r.duration_ms)),
-                },
-                {
-                  key: "success_24h_pct",
-                  label: "24h success %",
-                  render: (r) => (r.success_24h_pct == null ? "No data" : `${r.success_24h_pct}%`),
-                },
+          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            <KpiStrip
+              items={[
+                { label: "Synthetic Probes", value: rows.length, sublabel: "URL & endpoint checks", tone: "brand" },
+                { label: "Passing", value: passingChecks, sublabel: "Healthy responses", tone: "ok" },
+                { label: "Degraded / Failing", value: failingChecks, sublabel: "Over budget or down", tone: failingChecks > 0 ? "crit" : "ok" },
+                { label: "Avg Response", value: avgDuration, sublabel: "Mean probe latency", tone: "brand" },
               ]}
             />
+            <div style={{ overflowX: "auto" }}>
+              <DataTable
+                rows={rows}
+                columns={[
+                  { key: "id", label: "Check" },
+                  { key: "kind", label: "Kind" },
+                  { key: "status", label: "Status", render: (r) => <StatusPill status={r.status} /> },
+                  {
+                    key: "probe_signal",
+                    label: "Probe",
+                    render: (r) => (
+                      <span
+                        title={r.status}
+                        style={{
+                          fontWeight: 700,
+                          color: r.status === "healthy" ? "var(--ok)" : r.status === "warning" ? "var(--warn)" : "var(--crit)",
+                        }}
+                      >
+                        {r.status === "healthy" ? "● Pass" : r.status === "warning" ? "◐ Slow" : r.status === "critical" ? "✕ Fail" : "—"}
+                      </span>
+                    ),
+                  },
+                  { key: "message", label: "Reason", render: (r) => r.message ?? "" },
+                  {
+                    key: "duration_ms",
+                    label: "Response (ms)",
+                    render: (r) => (r.duration_ms == null ? "" : Math.round(r.duration_ms)),
+                  },
+                  {
+                    key: "success_24h_pct",
+                    label: "24h success %",
+                    render: (r) => (r.success_24h_pct == null ? "No data" : `${r.success_24h_pct}%`),
+                  },
+                ]}
+              />
+            </div>
           </div>
         )
       ) : (

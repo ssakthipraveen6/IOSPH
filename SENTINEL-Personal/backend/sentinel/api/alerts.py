@@ -43,7 +43,7 @@ def list_rules(
         [r for r in session.scalars(select(AlertRuleRow)).all() if scope.has_rule_scope(r.scope)],
         lambda r: r.id,
     )
-    builtin = builtin_alert_rules(request.app.state.inventory_store.current, switches_for_request(request))
+    builtin = builtin_alert_rules(request.app.state.inventory_store.current, switches_for_request(request), request.app.state.settings)
     return {
         "builtin": [
             {
@@ -101,3 +101,40 @@ def create_rule(
     session.commit()
     record(session, user.username, "alert_rule.create", row.id, {"name": row.name})
     return {"id": row.id, "name": row.name}
+
+
+@router.post("/rules/backtest")
+def backtest_alert_rule(
+    body: dict,
+    request: Request,
+    _user: SessionUser = Depends(require_role(Role.operator)),
+) -> dict:
+    """Simulate a threshold alert rule over the last 7 days in VictoriaMetrics (Step 7 / C4)."""
+    from datetime import datetime, timedelta, timezone
+    from sentinel.alerts.engine import _compare
+    from sentinel.stores.metrics import MetricsClient, StoreUnavailable
+
+    query = str(body.get("query", "")).strip()
+    op = str(body.get("op", ">"))
+    threshold = float(body.get("threshold", 0.0))
+    if not query:
+        raise HTTPException(status_code=400, detail="query is required")
+
+    metrics: MetricsClient = request.app.state.metrics
+    now = datetime.now(timezone.utc)
+    try:
+        series = metrics.range(query, now - timedelta(days=7), now, 300)
+    except StoreUnavailable:
+        return {"fire_count": 0, "estimated_pages_per_day": 0.0, "sample_timestamps": [], "degraded": True}
+
+    hits: list[str] = []
+    for ser in series:
+        for at, val in ser.points:
+            if _compare(val, op, threshold):
+                hits.append(at.isoformat().replace("+00:00", "Z"))
+    return {
+        "fire_count": len(hits),
+        "estimated_pages_per_day": round(len(hits) / 7.0, 2),
+        "sample_timestamps": hits[:25],
+        "degraded": False,
+    }

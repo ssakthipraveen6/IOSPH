@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { FeaturesView } from "./FeaturesView";
 
@@ -71,5 +71,57 @@ describe("FeaturesView", () => {
       expect(screen.getByText("Features & Switches")).toBeTruthy();
     });
     expect(await screen.findByTestId("switch-row-view-kubernetes")).toBeTruthy();
+  });
+
+  it("requires a reason before disabling and highlights disabled views at the top", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          views: [
+            {
+              key: "kubernetes",
+              label: "kubernetes",
+              on: true,
+              source: "default",
+              by: null,
+              at: null,
+              reason: null,
+              until: null,
+              locked_by_yaml: false,
+              yaml_file: null,
+              region: null,
+            },
+            {
+              key: "traces",
+              label: "traces",
+              on: false,
+              source: "db",
+              by: "admin",
+              at: "2026-12-06T07:00:00Z",
+              reason: "Cluster maintenance",
+              until: null,
+              locked_by_yaml: false,
+              yaml_file: null,
+              region: null,
+            },
+          ],
+          collectors: [],
+          jobs: [],
+          correlation_rules: [],
+          apps: {},
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )
+    );
+
+    render(<FeaturesView />);
+    const banner = await screen.findByTestId("disabled-views-banner");
+    expect(banner.textContent).toContain("Disabled views (1)");
+    expect(banner.textContent).toContain("traces");
+    expect(banner.textContent).toContain("admin");
+    expect(banner.textContent).toContain("Cluster maintenance");
+
+    fireEvent.click(screen.getByLabelText("Toggle view kubernetes"));
+    expect(screen.getByText(/Reason is mandatory when disabling view "kubernetes"/)).toBeTruthy();
   });
 });

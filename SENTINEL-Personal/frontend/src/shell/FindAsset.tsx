@@ -35,7 +35,7 @@ export function FindAsset() {
 
   useEffect(() => {
     const term = q.trim();
-    if (term.length < 2) {
+    if (term.length < 2 || term.startsWith("?")) {
       setHits([]);
       setState("idle");
       return;
@@ -82,6 +82,11 @@ export function FindAsset() {
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
       setSel((s) => Math.max(s - 1, 0));
+    } else if (e.key === "Enter" && q.trim().startsWith("?")) {
+      const rest = q.trim().slice(1).trim();
+      setOpen(false);
+      setQ("");
+      navigate(`/logs?q=${encodeURIComponent(rest)}`);
     } else if (e.key === "Enter" && hits[sel]) go(hits[sel]);
   }
 

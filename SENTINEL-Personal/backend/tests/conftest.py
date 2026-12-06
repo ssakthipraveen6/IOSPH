@@ -1,6 +1,12 @@
 """Shared test helpers. The example app YAML takes its servers from inventory-example/hosts/<app>.ini."""
+import os
 import shutil
 from pathlib import Path
+
+# The example inventory uses *.example.internal URLs and the tests answer them with mock
+# transports. A real install skips such placeholder endpoints (no polls, no "down" alerts);
+# tests/jobs/test_e2e_fixes_1206.py checks that with the setting off.
+os.environ.setdefault("SENTINEL_ALERT_ON_PLACEHOLDER_ENDPOINTS", "true")
 
 EXAMPLE_HOSTS = Path(__file__).parents[2] / "inventory-example" / "hosts"
 

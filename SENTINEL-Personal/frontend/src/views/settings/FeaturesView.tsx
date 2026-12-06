@@ -40,19 +40,29 @@ function SwitchRow({
   kind,
   entry,
   onUpdate,
+  onValidationError,
 }: {
   kind: string;
   entry: SwitchEntry;
   onUpdate: (kind: string, key: string, on: boolean, reason: string, until: string | null) => Promise<void>;
+  onValidationError: (msg: string) => void;
 }) {
   const [reason, setReason] = useState(entry.reason ?? "");
+  const [reasonMissing, setReasonMissing] = useState(false);
   const [pauseHours, setPauseHours] = useState<string>("");
   const [customUntil, setCustomUntil] = useState("");
   const [busy, setBusy] = useState(false);
 
   async function handleToggle() {
     const nextOn = !entry.on;
-    const effectiveReason = reason.trim() || (nextOn ? "Re-enabled from Features" : "Switched off from Features");
+    const trimmed = reason.trim();
+    if (!nextOn && !trimmed) {
+      setReasonMissing(true);
+      onValidationError(`Reason is mandatory when disabling ${kind} "${entry.key}".`);
+      return;
+    }
+    setReasonMissing(false);
+    const effectiveReason = trimmed || "Re-enabled from Features";
     setBusy(true);
     try {
       await onUpdate(kind, entry.key, nextOn, effectiveReason, null);
@@ -64,12 +74,19 @@ function SwitchRow({
   async function handlePause(hoursOrCustom: string) {
     setPauseHours(hoursOrCustom);
     if (!hoursOrCustom || hoursOrCustom === "custom") return;
+    const trimmed = reason.trim();
+    if (!trimmed) {
+      setReasonMissing(true);
+      setPauseHours("");
+      onValidationError(`Reason is mandatory when pausing ${kind} "${entry.key}".`);
+      return;
+    }
+    setReasonMissing(false);
     const hours = Number(hoursOrCustom);
     const until = new Date(Date.now() + hours * 3600 * 1000).toISOString();
-    const effectiveReason = reason.trim() || `Paused for ${hours}h`;
     setBusy(true);
     try {
-      await onUpdate(kind, entry.key, false, effectiveReason, until);
+      await onUpdate(kind, entry.key, false, trimmed, until);
     } finally {
       setBusy(false);
     }
@@ -77,11 +94,17 @@ function SwitchRow({
 
   async function handleCustomPause() {
     if (!customUntil) return;
+    const trimmed = reason.trim();
+    if (!trimmed) {
+      setReasonMissing(true);
+      onValidationError(`Reason is mandatory when pausing ${kind} "${entry.key}".`);
+      return;
+    }
+    setReasonMissing(false);
     const until = new Date(customUntil).toISOString();
-    const effectiveReason = reason.trim() || `Paused until ${customUntil}`;
     setBusy(true);
     try {
-      await onUpdate(kind, entry.key, false, effectiveReason, until);
+      await onUpdate(kind, entry.key, false, trimmed, until);
     } finally {
       setBusy(false);
     }
@@ -125,9 +148,9 @@ function SwitchRow({
             </span>
           )}
         </div>
-        {(entry.by || entry.reason) && (
-          <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 2 }}>
-            {entry.by ? `Changed by ${entry.by}` : ""}
+        {(entry.by || entry.reason || !entry.on) && (
+          <div style={{ fontSize: 11, color: entry.on ? "var(--muted)" : "var(--crit)", marginTop: 2, fontWeight: entry.on ? 400 : 600 }}>
+            {!entry.on ? `Disabled by ${entry.by ?? "system"}` : entry.by ? `Changed by ${entry.by}` : ""}
             {entry.at ? ` on ${new Date(entry.at).toLocaleString()}` : ""}
             {entry.reason ? ` — ${entry.reason}` : ""}
           </div>
@@ -136,14 +159,17 @@ function SwitchRow({
 
       <input
         type="text"
-        placeholder="Reason..."
+        placeholder={entry.on ? "Reason (required to disable)..." : "Reason..."}
         aria-label={`Reason for ${kind} ${entry.key}`}
         value={reason}
-        onChange={(e) => setReason(e.target.value)}
+        onChange={(e) => {
+          setReason(e.target.value);
+          if (reasonMissing && e.target.value.trim()) setReasonMissing(false);
+        }}
         disabled={entry.locked_by_yaml || busy}
         style={{
           padding: "4px 8px",
-          border: "1px solid var(--line)",
+          border: `1px solid ${reasonMissing ? "var(--crit)" : "var(--line)"}`,
           borderRadius: 4,
           background: "var(--panel)",
           color: "var(--text)",
@@ -311,9 +337,34 @@ export function FeaturesView() {
         </div>
       ) : null}
 
-      {error && (
-        <div style={{ padding: 10, border: "1px solid var(--crit)", borderRadius: 4, color: "var(--crit)", fontSize: 13 }}>
-          {error}
+      {tree && tree.views.some((v) => !v.on) && (
+        <div
+          role="status"
+          data-testid="disabled-views-banner"
+          style={{
+            padding: "10px 14px",
+            border: "1px solid var(--warn)",
+            borderLeft: "4px solid var(--warn)",
+            borderRadius: 6,
+            background: "var(--panel)",
+            fontSize: 13,
+          }}
+        >
+          <div style={{ fontWeight: 700, color: "var(--warn)", marginBottom: 4 }}>
+            Disabled views ({tree.views.filter((v) => !v.on).length})
+          </div>
+          <ul style={{ margin: 0, paddingLeft: 18, display: "flex", flexDirection: "column", gap: 2 }}>
+            {tree.views
+              .filter((v) => !v.on)
+              .map((v) => (
+                <li key={v.key} style={{ color: "var(--text)" }}>
+                  <strong>{v.label}</strong> — disabled by <strong>{v.by ?? "system"}</strong>
+                  {v.at ? ` on ${new Date(v.at).toLocaleString()}` : ""}
+                  {v.reason ? ` (${v.reason})` : ""}
+                  {v.until ? ` · resumes ${new Date(v.until).toLocaleString()}` : ""}
+                </li>
+              ))}
+          </ul>
         </div>
       )}
 
@@ -344,7 +395,13 @@ export function FeaturesView() {
             </button>
             {isOpen &&
               sec.items.map((item) => (
-                <SwitchRow key={item.key} kind={sec.kind} entry={item} onUpdate={updateSwitch} />
+                <SwitchRow
+                  key={item.key}
+                  kind={sec.kind}
+                  entry={item}
+                  onUpdate={updateSwitch}
+                  onValidationError={setError}
+                />
               ))}
           </div>
         );
@@ -405,9 +462,15 @@ export function FeaturesView() {
             </div>
             {isOpen && (
               <div>
-                <SwitchRow kind="app" entry={app} onUpdate={updateSwitch} />
+                <SwitchRow kind="app" entry={app} onUpdate={updateSwitch} onValidationError={setError} />
                 {filteredSubs.map(([kind, entry]) => (
-                  <SwitchRow key={`${kind}:${entry.key}`} kind={kind} entry={entry} onUpdate={updateSwitch} />
+                  <SwitchRow
+                    key={`${kind}:${entry.key}`}
+                    kind={kind}
+                    entry={entry}
+                    onUpdate={updateSwitch}
+                    onValidationError={setError}
+                  />
                 ))}
               </div>
             )}

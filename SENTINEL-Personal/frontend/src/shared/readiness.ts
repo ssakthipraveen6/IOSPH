@@ -37,6 +37,21 @@ export interface ReadinessResponse {
     sources: Record<string, ViewReadiness>;
   };
   views_map: Record<string, string[]>;
+  /** Golden-signal coverage per app (absent from older servers and in DEMO). */
+  signals?: SignalCoverage[];
+}
+
+export type SignalState = "ok" | "no_data" | "needs_exporter";
+
+export interface SignalCoverage {
+  app: string;
+  signal: string;
+  title: string;
+  metrics: string[];
+  state: SignalState;
+  reason: string;
+  fix: string;
+  source: string;
 }
 
 export const READINESS_PATH = "/api/readiness";

@@ -108,7 +108,9 @@ SENTINEL collects its own data with collectors that you install. Splunk, Dynatra
    - Fix actions follow the same approval path, then run through Jenkins, WinRM or SSH.
    - Maintenance windows stop paging for the components they cover.
 5. **Display.**
-   - The React UI calls the FastAPI `/api/...` endpoints (82 of them).
+   - The React UI calls the FastAPI `/api/...` endpoints, backed by React Query (`staleTime: 60s`, `sessionStorage` persistence, idle prefetching) and server-side `@cached_view` caching.
+   - When the API is unreachable (`502+`), `AuthGate` renders `ServiceUnavailablePage` (with static fallback `frontend/public/unavailable.html` for Avi/IIS).
+   - Includes `STG_DEMO` sample data mode (`SENTINEL_DEMO_ENV=true`), `Data readiness`, optional phase-2 distributed tracing, and ChatOps (`POST /api/chatops/callback`).
    - In production the API also serves the built UI from `frontend/dist`.
 
 ### Inventory is code
@@ -189,5 +191,5 @@ cd frontend; npx playwright test --trace off  # starts its own API and dev serve
 
 ## Deploy
 
-- **Production install and upgrade:** `deploy/README.md` and `docs/RUNBOOK.md`.
-- **Steps still left before go-live:** `docs/go-live-checklist.md`.
+- **Production install and upgrade:** `deploy/README.md`, [docs/RUNBOOK.md](docs/RUNBOOK.md), [docs/production-readiness-map.md](docs/production-readiness-map.md), [docs/views-and-files-map.md](docs/views-and-files-map.md), [docs/cli-debug-guide.md](docs/cli-debug-guide.md), and `pre-req/`.
+- **Steps still left before go-live:** [docs/go-live-checklist.md](docs/go-live-checklist.md).

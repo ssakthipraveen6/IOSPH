@@ -13,6 +13,7 @@ from sentinel.packs.base import (
     PackCheck,
     apply_log_pattern_overrides,
     apply_signal_overrides,
+    http_check,
     load_log_patterns_yaml,
     load_rules_yaml,
     register_pack,
@@ -40,12 +41,7 @@ class GitHubPack:
         return apply_log_pattern_overrides(load_log_patterns_yaml(Path(__file__).parent / "logpatterns.yaml"), app)
 
     def healthcheck(self, app: AppFile, http: httpx.Client, get_secret: Callable[[str], str]) -> PackCheck:
-        base, headers, auth = resolve_url_and_auth(app, get_secret)
-        if not base:
-            return PackCheck(True, "not_configured", "No GitHub URL configured")
-        resp = http.get(f"{base}/api/v3/meta", headers=headers, auth=auth)
-        ok = resp.status_code == 200
-        return PackCheck(ok, "ok" if ok else "error", f"HTTP {resp.status_code}")
+        return http_check(app, http, get_secret, "/api/v3/meta", "No GitHub URL configured")
 
     def poll(
         self,

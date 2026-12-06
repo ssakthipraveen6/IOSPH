@@ -1,0 +1,90 @@
+items:
+  - id: avi-emea
+    kind: avi_controller
+    name: Avi Controller EMEA
+    owner_group: netops
+    snow_ci: CI-AVI-EMEA
+    region: emea
+  - id: avi-apac
+    kind: avi_controller
+    name: Avi Controller APAC
+    owner_group: netops
+    snow_ci: CI-AVI-APAC
+    region: apac
+  - id: avi-amer
+    kind: avi_controller
+    name: Avi Controller AMER
+    owner_group: netops
+    snow_ci: CI-AVI-AMER
+    region: amer
+  - id: nas-emea
+    kind: nas_filer
+    name: NAS Filer EMEA
+    owner_group: storage
+    snow_ci: CI-NAS-EMEA
+    region: emea
+  - id: nas-apac
+    kind: nas_filer
+    name: NAS Filer APAC
+    owner_group: storage
+    snow_ci: CI-NAS-APAC
+    region: apac
+  - id: pg-core
+    kind: db_cluster
+    name: Shared PostgreSQL Cluster
+    owner_group: dba
+    snow_ci: CI-PG-CORE
+    region: emea
+  - id: ci-build
+    kind: k8s_cluster
+    name: CI Build Kubernetes Cluster
+    owner_group: platform
+    snow_ci: CI-K8S-CI-BUILD
+    region: emea
+  - id: cd-build
+    kind: k8s_cluster
+    name: CD Build Kubernetes Cluster
+    owner_group: platform
+    snow_ci: CI-K8S-CD-BUILD
+    region: emea
+  - id: cd-apac-build
+    kind: k8s_cluster
+    name: CD APAC Build Kubernetes Cluster
+    owner_group: platform
+    snow_ci: CI-K8S-CD-APAC
+    region: apac
+  - id: cd-amer-build
+    kind: k8s_cluster
+    name: CD AMER Build Kubernetes Cluster
+    owner_group: platform
+    snow_ci: CI-K8S-CD-AMER
+    region: amer
+  - id: ci-build-stg
+    kind: k8s_cluster
+    name: CI Build Kubernetes Cluster (staging)
+    owner_group: platform
+    snow_ci: CI-K8S-CI-BUILD-STG
+    region: emea
+    env: staging
+  - id: corp-ldap
+    kind: ldap
+    name: Corporate Active Directory / LDAP
+    owner_group: iam
+    snow_ci: CI-IAM-LDAP
+    env: all
+    host: ldap.corp.example.internal
+    port: 636
+    use_ssl: true
+    bind_dn: CN=svc-sentinel-mon,OU=Service,DC=corp,DC=example
+    base_dn: DC=corp,DC=example
+    secret: ldap-monitor-password
+  - id: corp-sso
+    kind: sso
+    name: Corporate SSO
+    owner_group: iam
+    snow_ci: CI-IAM-SSO
+    env: all
+    metadata_url: https://sso.corp.example.internal/FederationMetadata/2007-06/FederationMetadata.xml
+    # Optional: time a client-credentials token request (secret <id>-oidc-client-secret).
+    # oidc_token_url: https://sso.corp.example.internal/oauth2/token
+    # oidc_client_id: sentinel-monitor

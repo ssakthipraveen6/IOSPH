@@ -1,0 +1,20 @@
+# SENTINEL Excel Dashboards — Visible / Allowed Columns Filter
+# ------------------------------------------------------------------
+# List the column names (one per line) that Python should keep and
+# display from uploaded .xlsx workbooks.
+#
+# - Lines starting with # are comments.
+# - Use [default] for columns applied to all apps, or [<app_id>] for
+#   app-specific column lists (e.g. [jenkins]).
+# - Leave a section empty (or all lines commented) to allow all columns.
+#
+# Example:
+# [default]
+# date
+# env
+# job
+# runs
+# failed
+# pass_rate
+
+[default]

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
+import os
 from pathlib import Path
 import re
 
@@ -294,3 +295,50 @@ def read_workbook(
                 raise WorkbookError(f"over {max_charts} charts")
 
     return Workbook(sheets=sheets, charts=charts, warnings=warnings)
+
+
+_DEFAULT_COLUMNS_FILE = Path(__file__).resolve().parents[3] / "config" / "excel-visible-columns.txt"
+
+
+def load_visible_columns(config_path: Path | None = None, app_id: str | None = None) -> list[str]:
+    """Read visible/allowed column names from config/excel-visible-columns.txt."""
+    env_override = os.environ.get("SENTINEL_EXCEL_VISIBLE_COLUMNS_FILE")
+    path = config_path or (Path(env_override) if env_override else _DEFAULT_COLUMNS_FILE)
+    if not path.exists() or not path.is_file():
+        return []
+    sections: dict[str, list[str]] = {"default": []}
+    current = "default"
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            current = line[1:-1].strip().lower() or "default"
+            sections.setdefault(current, [])
+            continue
+        sections.setdefault(current, []).append(line)
+    if app_id:
+        app_cols = sections.get(app_id.strip().lower())
+        if app_cols:
+            return app_cols
+    return sections.get("default", [])
+
+
+def filter_sheet_columns(sheet: Sheet, allowed: list[str]) -> Sheet:
+    """Restrict a Sheet to only the configured visible columns when allowed is non-empty."""
+    if not allowed:
+        return sheet
+    allowed_set = set(allowed)
+    # Preserve 'env' if present so PROD/STG row filtering still works.
+    keep_headers = [h for h in sheet.headers if h in allowed_set or h == "env"]
+    if not keep_headers:
+        return sheet
+    keep_set = set(keep_headers)
+    filtered_rows = [{k: v for k, v in row.items() if k in keep_set} for row in sheet.rows]
+    return Sheet(
+        name=sheet.name,
+        headers=keep_headers,
+        rows=filtered_rows,
+        numeric=sheet.numeric & keep_set,
+        dates=sheet.dates & keep_set,
+    )

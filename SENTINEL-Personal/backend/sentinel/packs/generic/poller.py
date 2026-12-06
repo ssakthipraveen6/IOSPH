@@ -6,6 +6,7 @@ import httpx
 from sentinel.alerts.rules import AlertRule
 from sentinel.collect.pollers.registry import BreakerRegistry
 from sentinel.inventory.models import AppFile, NodeGroup
+from sentinel.packs.base import http_check
 from sentinel.packs.base import KeySignal, LicenceInfo, LogPattern, Member, PackCheck, apply_log_pattern_overrides, apply_signal_overrides, load_rules_yaml, resolve_url_and_auth, safe_poll
 from sentinel.packs.generic.signals import SIGNALS
 from sentinel.stores.metrics import Sample
@@ -18,12 +19,7 @@ class GenericPack:
         return dict(SIGNALS)
 
     def healthcheck(self, app: AppFile, http: httpx.Client, get_secret: Callable[[str], str]) -> PackCheck:
-        base, headers, auth = resolve_url_and_auth(app, get_secret)
-        if not base:
-            return PackCheck(True, "not_configured", "No URL configured")
-        resp = http.get(f"{base}/", headers=headers, auth=auth)
-        ok = 200 <= resp.status_code <= 399
-        return PackCheck(ok, "ok" if ok else "error", f"HTTP {resp.status_code}")
+        return http_check(app, http, get_secret, "/", "No URL configured", ok_status=(200, 399))
 
     def poll(
         self,

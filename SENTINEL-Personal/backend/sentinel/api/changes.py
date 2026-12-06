@@ -1,10 +1,11 @@
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import or_
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from sentinel.api.cache import cached_view
 from sentinel.envscope import request_scope
 from sentinel.api.topology import _fetch_states
 from sentinel.auth.roles import Role, SessionUser, require_role
@@ -19,6 +20,7 @@ router = APIRouter(prefix="/api/changes", tags=["changes"])
 
 
 @router.get("")
+@cached_view(10.0)
 def list_changes(
     request: Request,
     app: str | None = None,
@@ -125,3 +127,59 @@ def list_changes(
 
     timeline.sort(key=lambda item: item["at"], reverse=True)
     return {"changes": out, "timeline": timeline}
+
+
+@router.get("/{number}/impact")
+def get_change_impact(
+    number: str,
+    request: Request,
+    _user: SessionUser = Depends(require_role(Role.viewer)),
+    session: Session = Depends(get_session),
+) -> dict:
+    """Compare +-60m metrics and new log templates around a ServiceNow change (Plan 16 B4)."""
+    from sentinel.itsm.models import ChangeRow
+    from sentinel.predict.store import LogPatternRow
+    from sentinel.stores.metrics import StoreUnavailable
+
+    chg = session.get(ChangeRow, number)
+    if chg is None:
+        raise HTTPException(status_code=404, detail="Change not found")
+    at = chg.actual_start or chg.planned_start or datetime.now(timezone.utc)
+    store: InventoryStore = request.app.state.inventory_store
+    metrics: MetricsClient = request.app.state.metrics
+
+    apps = sorted({cid.split("/", 1)[0] for cid, comp in store.current.components.items() if comp.snow_ci == chg.ci})
+    app_id = apps[0] if apps else None
+
+    def _avg(expr: str, start: datetime, end: datetime) -> float | None:
+        try:
+            series = metrics.range(expr, start, end, 300)
+            pts = [v for s in series for _, v in s.points]
+            return round(sum(pts) / len(pts), 2) if pts else None
+        except StoreUnavailable:
+            return None
+
+    before_start, after_end = at - timedelta(minutes=60), at + timedelta(minutes=60)
+    err_before = _avg(f'avg(avi_vs_error_pct{{sentinel_app="{app_id}"}})' if app_id else "avg(avi_vs_error_pct)", before_start, at)
+    err_after = _avg(f'avg(avi_vs_error_pct{{sentinel_app="{app_id}"}})' if app_id else "avg(avi_vs_error_pct)", at, after_end)
+    lat_before = _avg(f'avg(avi_vs_response_ms{{sentinel_app="{app_id}"}})' if app_id else "avg(avi_vs_response_ms)", before_start, at)
+    lat_after = _avg(f'avg(avi_vs_response_ms{{sentinel_app="{app_id}"}})' if app_id else "avg(avi_vs_response_ms)", at, after_end)
+    cpu_before = _avg(f'avg(system_cpu_utilization_ratio{{sentinel_app="{app_id}",state!="idle"}})' if app_id else 'avg(system_cpu_utilization_ratio{state!="idle"})', before_start, at)
+    cpu_after = _avg(f'avg(system_cpu_utilization_ratio{{sentinel_app="{app_id}",state!="idle"}})' if app_id else 'avg(system_cpu_utilization_ratio{state!="idle"})', at, after_end)
+
+    pat_q = select(LogPatternRow).where(LogPatternRow.first_seen >= at, LogPatternRow.first_seen <= after_end)
+    if app_id:
+        pat_q = pat_q.where(LogPatternRow.app == app_id)
+    new_templates = [
+        {"app": p.app, "template": p.template, "count_10m": p.count_10m, "flag": p.flag}
+        for p in session.scalars(pat_q.limit(10)).all()
+    ]
+
+    return {
+        "number": chg.number,
+        "app": app_id,
+        "at": at.isoformat().replace("+00:00", "Z"),
+        "before": {"error_pct": err_before, "p95_ms": lat_before, "cpu_ratio": cpu_before},
+        "after": {"error_pct": err_after, "p95_ms": lat_after, "cpu_ratio": cpu_after},
+        "new_log_templates": new_templates,
+    }

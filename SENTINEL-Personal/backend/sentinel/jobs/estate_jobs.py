@@ -23,10 +23,24 @@ def _groups(ctx: JobContext) -> None:
             if not app.enabled or not sw.is_on("app", app_id) or not app.node_groups:
                 continue
             pack = pack_for(app.pack or app_id)
+            from sentinel.setup_check import all_placeholders, app_not_set_up
+
+            app_example = app_not_set_up(app, ctx.settings)
             for group in app.node_groups:
                 if not group.enabled or not sw.is_on("group", f"{app_id}/{group.id}"):
                     continue
                 if group.discovery == "none":
+                    continue
+                if not ctx.settings.alert_on_placeholder_endpoints and (
+                    (app_example and group.discovery == "pack")
+                    or (group.discovery == "hosts" and all_placeholders(group.hosts))
+                ):
+                    # Example URLs or example host names: no "0 of N online" alerts before the
+                    # real values are filled in. Readiness shows the group as not configured.
+                    samples.append(Sample(
+                        labels={"sentinel_app": app_id, "group": group.id, "state": "not_configured"},
+                        value=1.0, at=ctx.now, name="sentinel_group_state",
+                    ))
                     continue
                 try:
                     members: list[Member] | None = None
@@ -37,9 +51,11 @@ def _groups(ctx: JobContext) -> None:
                     elif group.discovery == "k8s":
                         members = k8s_group_members(group, ctx.metrics)
                     elif group.discovery == "hosts" and ctx.metrics is not None:
+                        from sentinel.health.host_pct import one_host_up_query
+
                         members = []
                         for h in group.hosts:
-                            s = ctx.metrics.instant(f'up{{host="{h}"}}')
+                            s = ctx.metrics.instant(one_host_up_query(h))
                             members.append(Member(name=h, state="online" if s and s[0].value >= 1.0 else "offline"))
                 except Exception as exc:
                     logger.warning("Group discovery %s/%s failed: %s", app_id, group.id, exc)
@@ -166,6 +182,7 @@ def _shared_not_ready(labels: dict[str, str], state: str, why: str, now) -> Samp
 def _poll_directory(ctx: JobContext) -> None:
     """Check each shared LDAP and SSO item on its own host."""
     from sentinel.collect.pollers.directory import check_ldap, check_oidc_token, check_sso
+    from sentinel.setup_check import is_placeholder
 
     sw = _ctx_switches(ctx)
     samples: list[Sample] = []
@@ -175,6 +192,9 @@ def _poll_directory(ctx: JobContext) -> None:
             continue
         labels = {"shared_id": sid}
         if item.kind == "ldap":
+            if is_placeholder(item.host) and not ctx.settings.alert_on_placeholder_endpoints:
+                samples.append(_shared_not_ready(labels, "not_configured", "host in shared.yaml is still the example value", ctx.now))
+                continue
             if not item.host or not (item.bind_dn or ctx.settings.ldap_bind_dn):
                 samples.append(_shared_not_ready(labels, "not_configured", "host and bind_dn are not set in shared.yaml", ctx.now))
                 continue
@@ -187,8 +207,8 @@ def _poll_directory(ctx: JobContext) -> None:
             samples.extend(check_ldap(item, item.host, port, item.bind_dn or ctx.settings.ldap_bind_dn, pw,
                                       item.base_dn or ctx.settings.ldap_base_dn, ctx.now, use_ssl=item.use_ssl))
         elif item.kind == "sso":
-            if not item.metadata_url:
-                samples.append(_shared_not_ready(labels, "not_configured", "metadata_url is not set in shared.yaml", ctx.now))
+            if not item.metadata_url or (is_placeholder(item.metadata_url) and not ctx.settings.alert_on_placeholder_endpoints):
+                samples.append(_shared_not_ready(labels, "not_configured", "metadata_url in shared.yaml is not set or still the example value", ctx.now))
                 continue
             http = http or ctx.make_http()
             samples.extend(check_sso(item, item.metadata_url, http, ctx.now))

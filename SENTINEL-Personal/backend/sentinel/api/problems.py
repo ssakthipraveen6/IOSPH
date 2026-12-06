@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import case, or_, select
 from sqlalchemy.orm import Session
 
+from sentinel.api.cache import cached_view
 from sentinel.envscope import request_scope
 from sentinel.audit import record
 from sentinel.auth.roles import Role, SessionUser, require_role
@@ -25,6 +26,7 @@ class VerdictBody(BaseModel):
 
 
 @router.get("")
+@cached_view(10.0)
 def list_problems(
     request: Request,
     days: int = Query(default=30, ge=1, le=365),
@@ -168,3 +170,43 @@ def get_similar(
             for m in matches
         ]
     }
+
+
+@router.get("/{prob_id}/pir")
+def export_problem_pir(
+    prob_id: str,
+    request: Request,
+    _user: SessionUser = Depends(require_role(Role.viewer)),
+    session: Session = Depends(get_session),
+) -> dict:
+    """Generate a structured Markdown Post-Incident Review draft for a problem (Step 8 / D4)."""
+    row = session.get(ProblemRow, prob_id)
+    scope = request_scope(request)
+    if row is None or not scope.has_problem(row.root, row.affected_components):
+        raise HTTPException(status_code=404, detail="Problem not found")
+
+    started = row.started_at.isoformat().replace("+00:00", "Z") if row.started_at else "unknown"
+    apps = ", ".join(row.affected_apps or []) or "none"
+    comps = ", ".join(row.affected_components or []) or "none"
+    md = "\n".join(
+        [
+            f"# Post-Incident Review: {row.root}",
+            "",
+            f"- **Problem ID:** `{row.id}`",
+            f"- **Status:** {row.status}",
+            f"- **Layer:** {row.layer}",
+            f"- **Started:** {started}",
+            f"- **Confidence:** {row.confidence}",
+            f"- **Affected Apps:** {apps}",
+            f"- **Affected Components:** {comps}",
+            f"- **Likely Change:** {row.likely_change or 'None correlated'}",
+            f"- **Verdict:** {row.verdict or 'Pending'}",
+            "",
+            "## Root Cause & Evidence",
+            *(f"- `{c.get('component_id')}` (score {c.get('score')}): {', '.join(c.get('reasons', []))}" for c in (row.candidates or [])),
+            "",
+            "## Follow-up Actions",
+            "- [ ] Confirm root cause and update runbook/alert thresholds if needed.",
+        ]
+    )
+    return {"id": row.id, "markdown": md}

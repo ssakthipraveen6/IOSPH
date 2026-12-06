@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { apiFetch } from "../../api/client";
 import { DataTable } from "../../shared/DataTable";
 import { StatTile } from "../../shared/StatTile";
 import { useApi } from "../../shared/useApi";
@@ -29,6 +30,14 @@ interface FleetData {
 export function CollectorsView() {
   const [stateFilter, setStateFilter] = useState("");
   const [appFilter, setAppFilter] = useState("");
+  const [actionMsg, setActionMsg] = useState<string | null>(null);
+
+  async function runCollectorAction(endpoint: string, label: string) {
+    setActionMsg(null);
+    const r = await apiFetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}) });
+    const d = await r.json().catch(() => ({}));
+    setActionMsg(r.ok ? `${label}: ${d.status ?? "OK"}` : `${label} failed: ${d.detail ?? r.status}`);
+  }
 
   const params = new URLSearchParams();
   if (stateFilter) params.set("state", stateFilter);
@@ -40,7 +49,30 @@ export function CollectorsView() {
   const statStates = ["reporting", "silent", "never_reported", "unknown_host"];
 
   return (
-    <ViewFrame title="Collectors & agents" loading={loading && !fleet} error={error}>
+    <ViewFrame
+      title="Collectors & agents"
+      loading={loading && !fleet}
+      error={error}
+      actions={
+        <div style={{ display: "flex", gap: 8 }}>
+          <button
+            type="button"
+            onClick={() => void runCollectorAction("/api/collectors/config/validate", "Validate")}
+            style={{ padding: "5px 10px", borderRadius: 6, border: "1px solid var(--line)", background: "var(--panel)", color: "var(--text)", cursor: "pointer", fontSize: 12 }}
+          >
+            Validate config
+          </button>
+          <button
+            type="button"
+            onClick={() => void runCollectorAction("/api/collectors/rollout", "Rollout")}
+            style={{ padding: "5px 10px", borderRadius: 6, border: "none", background: "var(--brand)", color: "var(--brand-ink)", cursor: "pointer", fontSize: 12, fontWeight: 600 }}
+          >
+            Roll out config
+          </button>
+        </div>
+      }
+    >
+      {actionMsg && <div style={{ fontSize: 12, color: "var(--muted)" }}>{actionMsg}</div>}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10 }}>
         {(fleet ? Object.entries(fleet.totals.by_state) : statStates.map((s) => [s, null] as const)).map(([st, cnt]) => (
           <StatTile key={st} label={st.replace("_", " ")} value={cnt} loading={loading && !fleet} />

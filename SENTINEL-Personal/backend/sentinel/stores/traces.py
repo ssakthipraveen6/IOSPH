@@ -261,11 +261,6 @@ def service_app_map(inventory: Any) -> dict[str, str]:
     return out
 
 
-def default_window(now: datetime | None = None, minutes: int = 60) -> tuple[datetime, datetime]:
-    end = now or datetime.now(timezone.utc)
-    return end - timedelta(minutes=minutes), end
-
-
 def service_graph_links(metrics: Any, inventory: Any, now: datetime, window_min: int = 60) -> list:
     """``calls`` links between apps seen in the service graph (client app → server app).
 

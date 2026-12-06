@@ -220,3 +220,92 @@ def get_doctor(
         cached = [asdict(c) for c in checks]
         request.app.state.doctor_results = cached
     return {"checks": cached}
+
+
+def _series_family(metric_name: str) -> str:
+    if metric_name.startswith(("system_", "up", "otelcol_", "sentinel_probe_")):
+        return "host"
+    if metric_name.startswith("process_"):
+        return "process"
+    if metric_name.startswith(("jvm_", "process_runtime_jvm_")):
+        return "jvm"
+    if metric_name.startswith(("postgresql_", "db_")):
+        return "db"
+    if metric_name.startswith(("sentinel_anomaly", "sentinel_change_point")):
+        return "anomaly"
+    if metric_name.startswith(("jenkins_", "bitbucket_", "artifactory_", "avi_", "nas_", "url_", "kube_", "k8s_")):
+        return "pack"
+    return "other"
+
+
+@router.get("/api/platform/series")
+@cached_view(60.0)
+def get_series_budget(
+    request: Request,
+    _user: SessionUser = Depends(require_role(Role.viewer)),
+) -> dict:
+    metrics: MetricsClient = request.app.state.metrics
+    budget = int(getattr(request.app.state.settings, "series_budget", 2_000_000))
+    families = {"host": 0, "process": 0, "jvm": 0, "db": 0, "anomaly": 0, "pack": 0, "other": 0}
+    top_metrics: list[dict] = []
+    degraded = False
+    try:
+        data = metrics._get("/api/v1/status/tsdb", {})
+        items = data.get("data", {}).get("seriesCountByMetricName", [])
+        for row in items:
+            name = str(row.get("name", ""))
+            cnt = int(row.get("value", 0))
+            fam = _series_family(name)
+            families[fam] += cnt
+            if len(top_metrics) < 25:
+                top_metrics.append({"name": name, "family": fam, "series": cnt})
+    except (StoreUnavailable, AttributeError):
+        degraded = True
+
+    total = sum(families.values())
+    pct_used = round((total / budget) * 100.0, 2) if budget > 0 else 0.0
+    return {
+        "budget": budget,
+        "total": total,
+        "pct_used": pct_used,
+        "warning": pct_used >= 80.0,
+        "families": families,
+        "top_metrics": top_metrics,
+        "degraded": degraded,
+    }
+
+
+@router.post("/api/collectors/config/validate")
+def validate_collector_config(
+    body: dict,
+    _user: SessionUser = Depends(require_role(Role.admin)),
+) -> dict:
+    """Validate an OTel collector YAML snippet before wave rollout (Step 7 / C2)."""
+    import yaml
+
+    raw = str(body.get("yaml", ""))
+    try:
+        parsed = yaml.safe_load(raw)
+    except yaml.YAMLError as exc:
+        return {"valid": False, "error": str(exc)}
+    if not isinstance(parsed, dict) or "receivers" not in parsed or "service" not in parsed:
+        return {"valid": False, "error": "Collector config must define 'receivers' and 'service' sections"}
+    return {"valid": True, "pipelines": list((parsed.get("service") or {}).get("pipelines", {}).keys())}
+
+
+@router.post("/api/collectors/rollout")
+def plan_collector_rollout(
+    body: dict,
+    request: Request,
+    _user: SessionUser = Depends(require_role(Role.admin)),
+) -> dict:
+    """Split an app's hosts into canary/rollout waves using deploy_waves (Step 7 / C2)."""
+    from sentinel.deploy_waves import split_waves
+
+    app_id = str(body.get("app", ""))
+    pct = int(body.get("size_pct", 25))
+    store: InventoryStore = request.app.state.inventory_store
+    if app_id not in store.current.apps:
+        return {"app": app_id, "waves": []}
+    waves = split_waves(store.current, app_id, size_pct=pct)
+    return {"app": app_id, "size_pct": pct, "waves": [{"wave": i + 1, "hosts": w} for i, w in enumerate(waves)]}

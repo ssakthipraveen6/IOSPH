@@ -216,3 +216,50 @@ def test_page_sort_skips_charts_without_that_column(tmp_path, monkeypatch):
     lat = next(c for c in charts if c["chart"] == "latency")
     assert jobs["sorted_by"] == "runs" and jobs["rows_shown"] == 2
     assert lat["warnings"] == [] and lat["rows_shown"] == 2 and lat["sorted_by"] is None
+
+
+def test_excel_stats_upload_and_visible_columns(tmp_path, monkeypatch):
+    from io import BytesIO
+    from openpyxl import Workbook as XL
+
+    dash_dir = tmp_path / "dash"
+    dash_dir.mkdir()
+    cols_file = tmp_path / "visible.txt"
+    cols_file.write_text("[default]\njob\nruns\n", encoding="utf-8")
+    monkeypatch.setenv("SENTINEL_EXCEL_DASHBOARDS_DIR", str(dash_dir))
+    monkeypatch.setenv("SENTINEL_EXCEL_VISIBLE_COLUMNS_FILE", str(cols_file))
+
+    from tests.api.test_env_toggle import PROD, _app
+    from tests.api.test_validation2_fixes import _auth_client
+
+    client = _auth_client(_app(tmp_path, monkeypatch))
+    client.cookies.set("sentinel_csrf", "test-csrf")
+
+    wb = XL()
+    ws = wb.active
+    ws.title = "Jobs"
+    ws.append(["job", "runs", "secret_col"])
+    ws.append(["build-a", 12, "hidden"])
+    buf = BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+
+    up = client.post(
+        "/api/excel-dashboards/upload",
+        params={"filename": "jenkins.xlsx"},
+        content=buf.getvalue(),
+        headers={"X-CSRF-Token": "test-csrf", "Content-Type": "application/octet-stream", **PROD},
+    )
+    assert up.status_code == 200
+    assert up.json()["app"] == "jenkins"
+
+    stats = client.get("/api/excel-dashboards/stats", headers=PROD).json()
+    assert stats["total_apps"] == 1
+    assert stats["visible_columns"] == ["job", "runs"]
+    assert stats["apps"][0]["fields"] == ["job", "runs"]
+
+    detail = client.get("/api/excel-dashboards/jenkins", headers=PROD).json()
+    chart0 = detail["charts"][0]
+    assert "secret_col" not in chart0["sortable"]
+    assert chart0["labels"] == ["build-a"]
+    assert [s["name"] for s in chart0["series"]] == ["runs"]

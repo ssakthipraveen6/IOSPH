@@ -24,9 +24,9 @@ Structured JSON logs are written to `SENTINEL_LOG_DIR` (`sentinel-api.log`, `sen
 
 ## 4. Upgrade & Rollback
 ```powershell
-.\deploy\windows\upgrade.ps1 -EnvFile C:\ProgramData\SENTINEL\sentinel.env
+.\pre-req\01-windows-services\upgrade.ps1 -EnvFile C:\ProgramData\SENTINEL\sentinel.env
 # If smoke check fails:
-.\deploy\windows\upgrade.ps1 -Rollback
+.\pre-req\01-windows-services\upgrade.ps1 -Rollback
 ```
 
 `upgrade.ps1` and `install.ps1` run the database migrations (`alembic upgrade head`). If you copy files by hand instead, run it yourself before starting the services:

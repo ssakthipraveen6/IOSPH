@@ -53,6 +53,24 @@ def list_action_catalogue(
                     "target": fa.target,
                 }
             )
+    from pathlib import Path
+    from sentinel.inventory.action_templates import load_action_templates
+
+    templates = load_action_templates(Path(request.app.state.settings.inventory_dir) / "action-templates.yaml")
+    for tid, tpl in sorted(templates.items()):
+        items.append(
+            {
+                "component_id": f"template/{tid}",
+                "app": "platform",
+                "action_id": tid,
+                "title": tpl.get("title", tid),
+                "type": tpl.get("type", "ssh"),
+                "risk": tpl.get("risk", "low"),
+                "target": tpl.get("target", ""),
+                "template": True,
+                "params": tpl.get("params") or {},
+            }
+        )
     return {"actions": items}
 
 
@@ -100,7 +118,19 @@ def request_fix(
     session.add(row)
     session.commit()
     record(session, user.username, "fix_action.request", body.component_id, {"action": body.action_id, "request_id": req_id})
+    _post_approval_card(request.app.state.settings, req_id, "fix_action", f"{body.action_id} on {body.component_id} (asked by {user.username})", body.component_id)
     return {"id": req_id, "state": "pending"}
+
+
+def _post_approval_card(settings, req_id: str, kind: str, summary: str, component_id: str) -> None:
+    """Slack/Teams card with Approve / Reject buttons (no-op when ChatOps is off)."""
+    if not getattr(settings, "chatops_enabled", False):
+        return
+    from sentinel.notify.chat_send import build_approval_card, post_chat_card_async
+
+    app = component_id.split("/", 1)[0]
+    card = build_approval_card(getattr(settings, "chatops_provider", "slack"), req_id, kind, summary, app, public_url=getattr(settings, "public_url", "") or "")
+    post_chat_card_async(settings, card, app)
 
 
 @router.post("/breaker/reset")

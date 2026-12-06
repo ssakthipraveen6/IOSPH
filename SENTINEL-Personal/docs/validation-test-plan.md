@@ -22,7 +22,7 @@ Where each part runs:
 | L | Praveen's laptop, the local `SENTINEL-Personal` folder | Python 3.12 `.venv`, Node 20+, PostgreSQL 16 or SQLite |
 | S | Staging Windows VM (site 1) | Offline bundle, `sentinel.env` filled, CyberArk CCP reachable |
 | S2 | Second Windows VM (site 2) | Same as S |
-| R | RHEL 9 ClickHouse VMs | `deploy/clickhouse` |
+| R | RHEL 9 ClickHouse VMs | `pre-req/03-clickhouse-rhel` |
 | A | Any machine that can reach the real app URLs | The app API tokens in CyberArk |
 
 ---
@@ -116,12 +116,12 @@ Where each part runs:
 ## Part 2: Windows VM install and services (S, S2)
 
 ### S1. PowerShell scripts parse (Pester)
-1. `Invoke-Pester .\deploy\windows\tests\install.Tests.ps1`
+1. `Invoke-Pester .\pre-req\01-windows-services\tests\install.Tests.ps1`
 
 **Expected:** all pass. This includes `sentinel.ps1` parsing in Windows PowerShell 5.1.
 
 ### S2. Fresh install
-1. `.\deploy\windows\install.ps1`. The first run creates `C:\sentinel\config\sentinel.env` and stops.
+1. `.\pre-req\01-windows-services\install.ps1`. The first run creates `C:\sentinel\config\sentinel.env` and stops.
 2. Fill every `FILL` in it, then run `install.ps1` again.
 
 **Expected:**
@@ -129,15 +129,15 @@ Where each part runs:
 - `Get-Service victoriametrics,otelcol-gateway,sentinel-api,sentinel-worker` shows all four Running with StartType Automatic.
 
 ### S3. `sentinel.ps1 status`
-1. `.\deploy\windows\sentinel.ps1 status`, in Windows PowerShell 5.1.
+1. `.\pre-req\01-windows-services\sentinel.ps1 status`, in Windows PowerShell 5.1.
 2. The same command in PowerShell 7 (`pwsh`), if installed.
 
 **Expected:** 4 rows Running / Automatic, then `API health: HTTP 200`. It must not fail on `-SkipCertificateCheck` in 5.1. If the certificate is internal and 5.1 cannot reach the API, record the exact message.
 
 ### S4. `sentinel.ps1 stop` / `start` / `restart`
-1. `.\deploy\windows\sentinel.ps1 stop` and note the order the services are printed in.
-2. `.\deploy\windows\sentinel.ps1 start`
-3. `.\deploy\windows\sentinel.ps1 restart`
+1. `.\pre-req\01-windows-services\sentinel.ps1 stop` and note the order the services are printed in.
+2. `.\pre-req\01-windows-services\sentinel.ps1 start`
+3. `.\pre-req\01-windows-services\sentinel.ps1 restart`
 
 **Expected:**
 - Stop runs in the order worker, api, gateway, victoriametrics, and all four end Stopped.
@@ -146,8 +146,8 @@ Where each part runs:
 - In Task Manager, no orphan `otelcol-contrib.exe` or `victoria-metrics-prod.exe` remains after stop.
 
 ### S5. `sentinel.ps1 logs` and non-admin
-1. `.\deploy\windows\sentinel.ps1 logs`
-2. In a non-admin PowerShell, `.\deploy\windows\sentinel.ps1 start`
+1. `.\pre-req\01-windows-services\sentinel.ps1 logs`
+2. In a non-admin PowerShell, `.\pre-req\01-windows-services\sentinel.ps1 start`
 
 **Expected:** step 1 shows the last 40 lines of each `*.err.log` (or `(no log yet)`). Step 2 stops with `Run this as Administrator.`
 
@@ -172,8 +172,8 @@ Where each part runs:
 - On S2 (site 2), only the victoria task exists.
 
 ### S9. Upgrade and rollback
-1. `.\deploy\windows\upgrade.ps1` from a newer bundle, then `sentinel.ps1 status`.
-2. `.\deploy\windows\upgrade.ps1 -Rollback`, then `sentinel.ps1 status`.
+1. `.\pre-req\01-windows-services\upgrade.ps1` from a newer bundle, then `sentinel.ps1 status`.
+2. `.\pre-req\01-windows-services\upgrade.ps1 -Rollback`, then `sentinel.ps1 status`.
 
 **Expected:** both end with 4 services Running and API health 200. `C:\sentinel\previous` holds the older release.
 
@@ -260,9 +260,9 @@ report. The capture tool removes tokens, passwords and keys. Check the file befo
 ## Part 4: Real servers and data flow (S, R)
 
 ### D1. Agent rollout to one wave
-- Follow `deploy/agents/README.md`.
-  - Windows: `.\deploy\agents\windows\Invoke-Wave.ps1 -Hosts <host1>,<host2> -BundleDir <agent bundle folder> -RenderedRoot <rendered configs folder>` (render first with `sentinel agents render`).
-  - Linux: `ansible-playbook -i <hosts file> deploy/agents/ansible/site.yml --limit <2 hosts>`.
+- Follow `pre-req/02-agent-and-probe/README.md`.
+  - Windows: `.\pre-req\02-agent-and-probe\windows\Invoke-Wave.ps1 -Hosts <host1>,<host2> -BundleDir <agent bundle folder> -RenderedRoot <rendered configs folder>` (render first with `sentinel agents render`).
+  - Linux: `ansible-playbook -i <hosts file> pre-req/02-agent-and-probe/ansible/site.yml --limit <2 hosts>`.
 - **Expected:**
   - Both hosts appear on the Hosts page within 2 minutes, with the right OS (taken from `[windows]` / `[linux]` in the hosts file).
   - CPU, memory and disk show values.
@@ -273,7 +273,7 @@ report. The capture tool removes tokens, passwords and keys. Check the file befo
 - **Expected:** the node group shows `2 / <expected_count> online`, and setup-check no longer lists them as placeholders.
 
 ### D3. ClickHouse logs
-- Run `deploy/clickhouse/install-rhel.sh` on both RHEL VMs and the coordinator, following its README.
+- Run `pre-req/03-clickhouse-rhel/install-rhel.sh` on both RHEL VMs and the coordinator, following its README.
 - Then send a test log line from an agent host.
 - **Expected:** the line shows in **Logs** within 1 minute. Logs keep flowing when one ClickHouse VM is stopped.
 

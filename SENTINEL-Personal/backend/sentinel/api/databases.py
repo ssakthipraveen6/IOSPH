@@ -12,18 +12,6 @@ from sentinel.stores.metrics import MetricsClient, StoreUnavailable, call_instan
 router = APIRouter(prefix="/api/databases", tags=["databases"])
 
 
-def _metric_by_comp(metrics: MetricsClient, expr: str) -> dict[str, float]:
-    out: dict[str, float] = {}
-    try:
-        for s in metrics.instant(expr):
-            cid = s.labels.get("sentinel_component")
-            if cid:
-                out[cid] = s.value
-    except StoreUnavailable:
-        pass
-    return out
-
-
 @router.get("")
 @cached_view(15.0)
 def list_databases(
@@ -94,6 +82,73 @@ def list_databases(
             }
         )
     return {"databases": rows}
+
+
+@router.get("/{db_id:path}/queries")
+def get_database_queries(
+    db_id: str,
+    request: Request,
+    sort: str = "total",
+    range: str = "24h",
+    _user: SessionUser = Depends(require_role(Role.viewer)),
+) -> dict:
+    """Top PostgreSQL queries from db_query_stats with 24h sparklines."""
+    from sqlalchemy import select
+    from sqlalchemy.orm import Session
+    from sentinel.db import get_session
+    from sentinel.jobs.db_jobs import DbQueryStatRow
+
+    store: InventoryStore = request.app.state.inventory_store
+    comp = store.current.components.get(db_id)
+    if comp is None or comp.kind != "database":
+        raise HTTPException(status_code=404, detail="Database not found")
+
+    hours = 168 if range == "7d" else (1 if range == "1h" else 24)
+    now = datetime.now(timezone.utc)
+    cutoff = now - timedelta(hours=hours)
+
+    gen = get_session(request)
+    session: Session = next(gen)
+    try:
+        rows = session.scalars(
+            select(DbQueryStatRow)
+            .where(DbQueryStatRow.component_id == db_id, DbQueryStatRow.bucket >= cutoff)
+            .order_by(DbQueryStatRow.bucket.asc())
+        ).all()
+    finally:
+        try:
+            next(gen)
+        except StopIteration:
+            pass
+
+    agg: dict[str, dict] = {}
+    for r in rows:
+        entry = agg.setdefault(
+            r.queryid,
+            {
+                "queryid": r.queryid,
+                "query_text": r.query_text,
+                "calls": 0,
+                "total_ms": 0.0,
+                "mean_ms": 0.0,
+                "rows_returned": 0,
+                "shared_blks_read": 0,
+                "sparkline": [],
+            },
+        )
+        entry["calls"] += r.calls
+        entry["total_ms"] = round(entry["total_ms"] + r.total_ms, 2)
+        entry["rows_returned"] += r.rows_returned
+        entry["shared_blks_read"] += r.shared_blks_read
+        entry["sparkline"].append([int(r.bucket.timestamp()), round(r.mean_ms, 2)])
+
+    items = list(agg.values())
+    for it in items:
+        it["mean_ms"] = round(it["total_ms"] / it["calls"], 2) if it["calls"] > 0 else 0.0
+
+    sort_key = {"mean": "mean_ms", "calls": "calls"}.get(sort, "total_ms")
+    items.sort(key=lambda it: it[sort_key], reverse=True)
+    return {"id": db_id, "sort": sort, "range": range, "queries": items[:50]}
 
 
 @router.get("/{db_id:path}")

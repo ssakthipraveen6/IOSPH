@@ -59,15 +59,6 @@ def vip_index(session: Session) -> dict[str, str]:
     return {r.dst[3:]: r.src for r in rows if r.dst.startswith("ip:")}
 
 
-def peer_node(ip: str, inventory: Inventory, vips: dict[str, str]) -> str:
-    ip_to_host = {v: h for h, v in inventory.host_ip.items()}
-    if ip in ip_to_host:
-        return host_node(ip_to_host[ip])
-    if ip in vips:
-        return vips[ip]
-    return f"ip:{ip}"
-
-
 def connection_links(host: str, rows: list[ConnRow], inventory: Inventory, vips: dict[str, str], now: datetime) -> list[tuple[Link, dict]]:
     """(link, detail) for each row; detail keeps the port and connection count."""
     me = host_node(host)

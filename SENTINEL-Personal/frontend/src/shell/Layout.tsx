@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
 import { initialEnv, setEnv as setApiEnv } from "../api/client";
 import { queryClient } from "../api/queryClient";
 import type { User } from "../auth/useSession";
@@ -56,6 +57,8 @@ export function Layout({ user, onSignOut, children }: LayoutProps) {
   const liveUser = boot.data?.environments
     ? { ...user, environments: boot.data.environments }
     : user;
+  const activeMaint = boot.data?.active_maintenance ?? [];
+  const maintNotice = boot.data?.maintenance_notice ?? null;
 
   function changeEnv(next: string) {
     if (next === env) return;
@@ -93,7 +96,7 @@ export function Layout({ user, onSignOut, children }: LayoutProps) {
         onSignOut={onSignOut}
       />
       <div style={{ flex: 1, display: "flex", minHeight: 0, overflow: "hidden" }}>
-        <Sidebar collapsed={collapsed} onToggle={toggleCollapsed} />
+        <Sidebar collapsed={collapsed} onToggle={toggleCollapsed} userRole={liveUser.role} username={liveUser.username} />
         <EnvContext.Provider value={env}>
           <main
             data-env={env}
@@ -106,6 +109,37 @@ export function Layout({ user, onSignOut, children }: LayoutProps) {
               borderTop: `3px solid ${envBorderColor(env)}`,
             }}
           >
+            {(activeMaint.length > 0 || maintNotice) && (
+              <div
+                role="status"
+                aria-label="Maintenance notification"
+                style={{
+                  marginBottom: 12,
+                  padding: "6px 12px",
+                  borderRadius: 6,
+                  border: "1px solid var(--warn)",
+                  background: "var(--panel)",
+                  color: "var(--warn)",
+                  fontSize: 12,
+                  fontWeight: 600,
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: 12,
+                }}
+              >
+                <span>
+                  Maintenance active
+                  {maintNotice ? `: ${maintNotice}` : ""}
+                  {activeMaint.length > 0
+                    ? ` — ${activeMaint[0].reason}${activeMaint.length > 1 ? ` (+${activeMaint.length - 1} more)` : ""}`
+                    : ""}
+                </span>
+                <Link to="/maintenance" style={{ color: "var(--warn)", textDecoration: "underline", whiteSpace: "nowrap" }}>
+                  View windows
+                </Link>
+              </div>
+            )}
             {env === "stg_demo" && (
               <div
                 role="status"

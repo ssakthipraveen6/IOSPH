@@ -55,12 +55,12 @@ ALL_VIEW_IDS: tuple[str, ...] = (
     "services",
     "traces",
     "settings",
-    "demo",
 )
 
 ALL_COLLECTORS: tuple[str, ...] = (
     "avi", "avi_members", "nas", "postgres", "otel", "k8s", "connections", "k8s_volumes", "traces",
     "jira", "github", "journeys", "dynatrace",
+    "anomaly_slowness", "anomaly_resource", "anomaly_logs", "anomaly_errors", "db_queries",
 )
 ALL_CORRELATION_RULES: tuple[str, ...] = ("default", "recent_change", "vip_vs_local", "shared_nas", "k8s_workload", "k8s_volume_mount", "ldap_shared", "shared_suspect")
 
@@ -263,8 +263,8 @@ def set_switch(
     return _serialize_state(updated, key, key)
 
 
-@router.get("/api/ui-config")
 def get_ui_config(request: Request) -> dict[str, Any]:
+    """Build UI phase & switched-off view metadata for /api/bootstrap."""
     sw = switches_for_request(request)
     views_off: list[str] = []
     views_off_detail: dict[str, dict[str, Any]] = {}

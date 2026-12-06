@@ -1,0 +1,30 @@
+SENTINEL-Personal — Duplicate Views & Duplicate Functions Audit
+Generated: 2026-12-06
+
+================================================================================
+1. DUPLICATE / OVERLAPPING VIEWS (frontend/src/views/)
+================================================================================
+
+| Views | Shared API / Overlap | Verdict |
+| --- | --- | --- |
+| SecurityView.tsx (48L) vs ComplianceView.tsx (109L) | Both fetch only GET /api/security | High overlap — ComplianceView could be merged into SecurityView as tabs (Findings / Per-App Posture), or kept separate if two nav entries are desired. |
+| HomeView.tsx (461L) vs ConsoleOverviewView.tsx (142L) | Both fetch GET /api/infra/console-overview | Partial overlap — HomeView embeds the Platform overview strip alongside Apps/Anomalies/Risks; ConsoleOverviewView is the dedicated full-page view with ChartWithBreakdown + CellGrid. |
+| ImpactView.tsx (111L) vs DependenciesView.tsx (124L) | Problem blast radius (/api/problems, /api/topology) vs static estate edges (/api/estate/map, /api/risks) | Distinct data, related UX — ImpactView is incident-centric; DependenciesView is inventory/risk-centric. |
+| NetworkEdgeView.tsx (147L) vs StorageView.tsx (122L) | Both fetch GET /api/avi-nas | Intentional split — NetworkEdgeView renders avi_vs, StorageView renders nas_shares. |
+
+================================================================================
+2. DUPLICATE FUNCTIONS & HELPERS
+================================================================================
+
+| Side | Symbol | Locations | Notes |
+| --- | --- | --- | --- |
+| Backend | _iso (exact AST match + 5 variants) | api/correlation.py:41, api/issues.py:40, readiness.py:407, api/anomalies.py:32, api/inbox.py:95, correlate/risks.py:29, journeys/schedule.py:34 | 7 copies of UTC ISO formatting; extract to one shared helper. |
+| Backend | _db_queries | collect/gateway_config.py:111, jobs/db_jobs.py:90 | Same helper name/purpose across collector & job modules. |
+| Backend | _parse_time | issues/clients.py:35, packs/artifactory/geo.py:11 | Duplicate timestamp parser. |
+| Backend | Pack poller HTTP / PackCheck boilerplate | backend/sentinel/packs/{aquasec,argocd,argoworkflows,artifactory,bitbucket,fortify,generic,github,internal_service,jenkins,nexusiq,performancecenter,sonarqube,teamcity}/poller.py | Repeated HTTP fetch + PackCheck status-200 pattern across pack pollers. |
+| Backend | 9 identical placeholder rules.yaml | backend/sentinel/packs/{aquasec,argocd,argoworkflows,bitbucket,fortify,generic,github,nexusiq,performancecenter}/rules.yaml | Identical 93-byte placeholder files. |
+| Frontend | toneVar / toneColor | auth/ServiceUnavailablePage.tsx:13, shared/ConsolePrimitives.tsx:1, shared/KpiStrip.tsx:15 | 3 copies mapping "ok" | "warn" | "crit" -> CSS variable. |
+| Frontend | toggleTheme | auth/LoginPage.tsx:85, auth/ServiceUnavailablePage.tsx:38 | Same data-theme switcher logic; can share a small shared/theme.ts utility. |
+| Frontend | setParam | views/catalog/CatalogView.tsx:107, views/hosts/HostsList.tsx:62 | Same useSearchParams toggle helper. |
+| Frontend | go / onKey | shell/FindAsset.tsx:68,74, shell/QuickSearch.tsx:66,49 | Same keyboard-navigated modal list handlers. |
+| Frontend | loadMore | views/access-audit/AccessAuditView.tsx:96, views/logs/LogsView.tsx:92 | Same cursor-based pagination loader. |

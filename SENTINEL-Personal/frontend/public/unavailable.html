@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SENTINEL — Unavailable Sample 2: Split Diagnostics</title>
+  <style>
+    :root {
+      --bg: #ece5d5;
+      --panel: rgba(255, 253, 248, 0.84);
+      --panel-solid: #fffdf8;
+      --text: #1f2421;
+      --muted: #525d56;
+      --line: rgba(21, 128, 61, 0.22);
+      --glass-border: rgba(255, 255, 255, 0.72);
+      --brand: #15803d;
+      --ok: #16a34a;
+      --warn: #d97706;
+      --crit: #dc2626;
+      --shadow: 0 20px 48px rgba(31, 36, 33, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    }
+    [data-theme="dark"] {
+      --bg: #0d110f;
+      --panel: rgba(20, 26, 23, 0.82);
+      --panel-solid: #141a17;
+      --text: #e6ece8;
+      --muted: #9aa89e;
+      --line: rgba(16, 185, 129, 0.22);
+      --glass-border: rgba(255, 255, 255, 0.11);
+      --brand: #059669;
+      --ok: #34d399;
+      --warn: #f59e0b;
+      --crit: #f87171;
+      --shadow: 0 24px 56px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background-color: var(--bg);
+      background-image:
+        radial-gradient(circle at 14% 18%, color-mix(in srgb, var(--crit) 14%, transparent), transparent 46%),
+        radial-gradient(circle at 86% 80%, color-mix(in srgb, var(--brand) 14%, transparent), transparent 48%);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      padding: 20px 28px;
+    }
+    .topbar {
+      max-width: 1080px; width: 100%; margin: 0 auto 24px;
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .theme-btn {
+      background: var(--panel); border: 1px solid var(--glass-border);
+      color: var(--text); padding: 7px 14px; border-radius: 999px;
+      font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .grid {
+      max-width: 1080px; width: 100%; margin: auto;
+      display: grid; grid-template-columns: 1.05fr 0.95fr; gap: 24px; align-items: start;
+    }
+    @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+
+    .card {
+      background: var(--panel);
+      backdrop-filter: blur(18px);
+      border: 1px solid var(--glass-border);
+      border-radius: 16px;
+      padding: 26px;
+      box-shadow: var(--shadow);
+      display: flex; flex-direction: column; gap: 16px;
+    }
+    .badge {
+      align-self: flex-start;
+      padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 700;
+      border: 1px solid var(--crit); color: var(--crit);
+      background: color-mix(in srgb, var(--crit) 14%, transparent);
+    }
+    .progress-track {
+      height: 6px; border-radius: 999px; overflow: hidden;
+      background: color-mix(in srgb, var(--bg) 60%, transparent);
+      border: 1px solid var(--line);
+    }
+    .progress-fill {
+      height: 100%; width: 100%; background: var(--brand);
+      transition: width 1s linear;
+    }
+    .btn {
+      padding: 10px 16px; border-radius: 9px; border: none;
+      background: var(--brand); color: #fff; font-weight: 700; font-size: 13px; cursor: pointer;
+    }
+    .btn-ghost {
+      padding: 10px 14px; border-radius: 9px; border: 1px solid var(--line);
+      background: transparent; color: var(--text); font-weight: 600; font-size: 13px; cursor: pointer;
+    }
+
+    .matrix { display: flex; flex-direction: column; gap: 10px; }
+    .row {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 10px 12px; border-radius: 10px;
+      background: color-mix(in srgb, var(--panel-solid) 72%, transparent);
+      border: 1px solid var(--line);
+      font-size: 13px;
+    }
+    .pill { font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 999px; }
+    .pill.ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 15%, transparent); }
+    .pill.warn { color: var(--warn); background: color-mix(in srgb, var(--warn) 15%, transparent); }
+    .pill.crit { color: var(--crit); background: color-mix(in srgb, var(--crit) 15%, transparent); }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <strong style="letter-spacing:0.08em;">SENTINEL · Unavailable Sample 2 (Split Diagnostics)</strong>
+    <button id="themeBtn" class="theme-btn" type="button">Switch to Light theme</button>
+  </header>
+
+  <main class="grid">
+    <section class="card" style="border-top:4px solid var(--crit);">
+      <span class="badge">503 · SERVICE UNAVAILABLE</span>
+      <h1 style="margin:0;font-size:26px;">Control plane is temporarily offline.</h1>
+      <p style="margin:0;font-size:14px;line-height:1.55;color:var(--muted);">
+        The SENTINEL web console cannot reach the backend API. Host agents and OpenTelemetry collectors continue
+        buffering metrics and logs locally so no telemetry is lost during recovery.
+      </p>
+
+      <div>
+        <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-bottom:6px;">
+          <span>Auto-reconnecting to /api/health</span>
+          <strong id="secs">15s</strong>
+        </div>
+        <div class="progress-track"><div id="bar" class="progress-fill"></div></div>
+      </div>
+
+      <div style="display:flex;gap:10px;flex-wrap:wrap;">
+        <button class="btn" type="button" id="retryBtn">Retry connection</button>
+        <button class="btn-ghost" type="button" id="copyBtn">Copy diagnostic bundle</button>
+      </div>
+      <div id="note" style="font-size:12px;color:var(--muted);min-height:16px;"></div>
+    </section>
+
+    <section class="card">
+      <div style="font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--muted);">
+        Subsystem Impact Matrix
+      </div>
+      <div class="matrix">
+        <div class="row"><span>Web Static Edge (UI)</span><span class="pill ok">Serving fallback</span></div>
+        <div class="row"><span>SENTINEL FastAPI (:8000)</span><span class="pill crit">Unreachable</span></div>
+        <div class="row"><span>OTel Collector Agents</span><span class="pill ok">Buffering locally</span></div>
+        <div class="row"><span>VictoriaMetrics / ClickHouse</span><span class="pill warn">Status unknown</span></div>
+      </div>
+      <div style="font-size:12px;color:var(--muted);border-top:1px solid var(--line);padding-top:10px;">
+        Need urgent status? Contact the platform on-call SRE or check your load-balancer VIP health.
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const root = document.documentElement;
+    document.getElementById("themeBtn").addEventListener("click", (e) => {
+      const next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+      root.setAttribute("data-theme", next);
+      e.target.textContent = next === "dark" ? "Switch to Light theme" : "Switch to Dark theme";
+    });
+
+    let left = 15;
+    const secsEl = document.getElementById("secs");
+    const barEl = document.getElementById("bar");
+    setInterval(() => {
+      left = left <= 1 ? 15 : left - 1;
+      secsEl.textContent = `${left}s`;
+      barEl.style.width = `${(left / 15) * 100}%`;
+    }, 1000);
+
+    document.getElementById("retryBtn").addEventListener("click", () => {
+      left = 15;
+      secsEl.textContent = "15s";
+      barEl.style.width = "100%";
+      document.getElementById("note").textContent = `Probed /api/health at ${new Date().toLocaleTimeString()} — waiting for 200 OK.`;
+    });
+
+    document.getElementById("copyBtn").addEventListener("click", () => {
+      const txt = `SENTINEL 503 | Time: ${new Date().toISOString()} | Endpoint: /api/health`;
+      navigator.clipboard?.writeText(txt).catch(() => {});
+      document.getElementById("note").textContent = "Copied: " + txt;
+    });
+  </script>
+</body>
+</html>

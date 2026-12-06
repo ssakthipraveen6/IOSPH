@@ -14,10 +14,13 @@ class NodePool:
         urls: list[str],
         retry_s: float = 30.0,
         clock: Callable[[], float] = time.monotonic,
+        all_dead_cooldown_s: float = 0.0,
     ) -> None:
         self._urls = list(urls)
         self._retry_s = retry_s
         self._clock = clock
+        self._all_dead_cooldown_s = all_dead_cooldown_s
+        self._last_all_dead_probe: float = -1e12
         self._lock = threading.Lock()
         self._dead_until: dict[str, float] = {}
 
@@ -25,7 +28,8 @@ class NodePool:
         """Return healthy nodes in configured order (including expired dead ones).
 
         If every node is marked dead, return only the one whose retry time ends soonest
-        so a request fails after one connect timeout rather than N.
+        so a request fails after one connect timeout rather than N. When
+        ``all_dead_cooldown_s > 0``, returns ``[]`` between cooldown probes.
         """
         if not self._urls:
             return []
@@ -34,6 +38,9 @@ class NodePool:
             healthy = [u for u in self._urls if self._dead_until.get(u, -1.0) <= now]
             if healthy:
                 return healthy
+            if self._all_dead_cooldown_s > 0 and (now - self._last_all_dead_probe) < self._all_dead_cooldown_s:
+                return []
+            self._last_all_dead_probe = now
             soonest = min(self._urls, key=lambda u: self._dead_until.get(u, 0.0))
             return [soonest]
 

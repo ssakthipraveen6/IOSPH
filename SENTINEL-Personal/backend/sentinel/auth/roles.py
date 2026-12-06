@@ -54,6 +54,16 @@ def role_for_groups(groups: list[str], mapping: dict[str, str]) -> Role | None:
     return best
 
 
+def resolve_user_role(username: str, groups: list[str], settings) -> Role | None:
+    """Resolve role from AD groups plus configured admin_users / viewer_users lists."""
+    role = role_for_groups(groups, settings.group_roles)
+    if username in getattr(settings, "admin_users", ()):
+        return Role.admin
+    if role is None and username in getattr(settings, "viewer_users", ()):
+        return Role.viewer
+    return role
+
+
 def get_current_user(request: Request, response: Response) -> SessionUser:
     """Extract and verify the signed session cookie, re-checking AD groups hourly."""
     token = request.cookies.get(SESSION_COOKIE)
@@ -82,7 +92,7 @@ def get_current_user(request: Request, response: Response) -> SessionUser:
         directory = request.app.state.directory
         try:
             groups = directory.groups(data["username"])
-            new_role = role_for_groups(groups, settings.group_roles)
+            new_role = resolve_user_role(data["username"], groups, settings)
             if new_role is None:
                 raise HTTPException(status_code=401, detail="You are no longer in a SENTINEL group.")
             role = new_role

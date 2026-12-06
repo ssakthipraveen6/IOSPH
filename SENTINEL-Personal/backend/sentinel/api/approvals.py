@@ -160,6 +160,47 @@ def _maybe_send_incident(request: FastAPIRequest, session: Session, row: Request
     return inc_state, inc_num
 
 
+def apply_approve(request: FastAPIRequest, session: Session, row: RequestRow, user: SessionUser, via: str = "web") -> dict:
+    """Approve with every policy rule (business hours, dual approval, manager notice) and send
+    the ServiceNow incidents once fully approved. Used by the web route and by ChatOps.
+    Raises NotAllowed when the policy refuses."""
+    req_id = row.id
+    settings = request.app.state.settings
+    now = _now(request)
+    region = _owner_region(request, row.subject or {})
+    updated = approve(
+        request_from_row(row),
+        user,
+        now,
+        owner_region=region,
+        settings=getattr(request.app.state, "approval_settings", {}),
+        dual_approval_users=set(settings.dual_approval_users),
+        on_dual_flag=lambda u: record(session, u, "request.dual_flag", req_id, {}),
+        notify_managers=_make_notifier(request),
+    )
+    _save_dc(row, updated)
+    session.commit()
+    inc_state, inc_num = _maybe_send_incident(request, session, row, updated)
+    action = "request.approve" if via == "web" else f"{via}.request.approve"
+    record(session, user.username, action, req_id, {"state": updated.state, "incident_number": inc_num})
+    resp: dict = {"id": req_id, "state": updated.state}
+    if inc_state is not None:
+        resp["incident_state"] = inc_state
+    if inc_num is not None:
+        resp["incident_number"] = inc_num
+    return resp
+
+
+def apply_reject(session: Session, row: RequestRow, user: SessionUser, reason: str, via: str = "web") -> dict:
+    """Reject a request (operator or above). Used by the web route and by ChatOps."""
+    updated = reject(request_from_row(row), user, reason)
+    _save_dc(row, updated)
+    session.commit()
+    action = "request.reject" if via == "web" else f"{via}.request.reject"
+    record(session, user.username, action, row.id, {"reason": reason})
+    return {"id": row.id, "state": updated.state}
+
+
 @router.post("/{req_id}/approve")
 def approve_request(
     req_id: str,
@@ -170,32 +211,10 @@ def approve_request(
     row = session.get(RequestRow, req_id)
     if row is None:
         raise HTTPException(status_code=404, detail="Request not found")
-    settings = request.app.state.settings
-    now = _now(request)
-    region = _owner_region(request, row.subject or {})
     try:
-        updated = approve(
-            request_from_row(row),
-            user,
-            now,
-            owner_region=region,
-            settings=getattr(request.app.state, "approval_settings", {}),
-            dual_approval_users=set(settings.dual_approval_users),
-            on_dual_flag=lambda u: record(session, u, "request.dual_flag", req_id, {}),
-            notify_managers=_make_notifier(request),
-        )
+        return apply_approve(request, session, row, user)
     except NotAllowed as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
-    _save_dc(row, updated)
-    session.commit()
-    inc_state, inc_num = _maybe_send_incident(request, session, row, updated)
-    record(session, user.username, "request.approve", req_id, {"state": updated.state, "incident_number": inc_num})
-    resp: dict = {"id": req_id, "state": updated.state}
-    if inc_state is not None:
-        resp["incident_state"] = inc_state
-    if inc_num is not None:
-        resp["incident_number"] = inc_num
-    return resp
 
 
 @router.post("/{req_id}/reject")
@@ -208,11 +227,7 @@ def reject_request(
     row = session.get(RequestRow, req_id)
     if row is None:
         raise HTTPException(status_code=404, detail="Request not found")
-    updated = reject(request_from_row(row), user, body.reason)
-    _save_dc(row, updated)
-    session.commit()
-    record(session, user.username, "request.reject", req_id, {"reason": body.reason})
-    return {"id": req_id, "state": updated.state}
+    return apply_reject(session, row, user, body.reason)
 
 
 @router.post("/{req_id}/override")

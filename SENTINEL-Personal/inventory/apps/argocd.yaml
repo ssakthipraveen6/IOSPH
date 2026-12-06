@@ -1,0 +1,45 @@
+schema: 2
+app: argocd
+name: Argo CD
+owner_group: platform
+snow_ci: CI-ARGOCD
+category: deploy
+tier: tier1
+regions: [emea, apac, amer]
+enabled: true
+shared: [cd-build, cd-apac-build, cd-amer-build, corp-sso, avi-emea]
+components:
+  - id: url
+    kind: url
+    name: Argo CD API
+    owner_group: platform
+    region: emea
+    hosts: ["https://argocd.example.internal"]
+    secret: argocd-token
+    depends_on: ["argocd/vip", "shared/cd-build", "shared/corp-sso"]
+  - id: vip
+    kind: avi_vs
+    name: Argo CD Avi VIP
+    owner_group: network-edge
+    snow_ci: CI-ARGOCD-VIP
+    region: emea
+    hosts: ["FILL-argocd-vs"]   # the Avi virtual service name
+    secret: avi-readonly
+    depends_on: ["shared/avi-emea"]
+  - id: stg-url
+    kind: url
+    name: Argo CD (staging)
+    owner_group: platform
+    snow_ci: CI-ARGOCD-STG
+    region: emea
+    env: staging
+    hosts: ["https://argocd-stg.example.internal"]
+node_groups:
+  - id: controllers
+    name: Argo CD Controllers
+    role: controller
+    os: linux
+    region: emea
+    expected_count: 0
+    discovery: k8s             # FILL: set expected_count to the replica count
+    owner_group: platform

@@ -1,0 +1,38 @@
+restart_systemd_unit:
+  type: ssh
+  target: "restart_systemd.sh {unit}"
+  risk: normal
+  params:
+    unit: "^[a-zA-Z0-9_.-]+$"
+  steps:
+    - {kind: diagnostic, cmd: "journalctl -u {unit} -n 200"}
+    - {kind: remediate, cmd: "systemctl restart {unit}"}
+    - {kind: verify, cmd: "systemctl is-active {unit}"}
+
+restart_windows_service:
+  type: winrm
+  target: "Restart-Service {service}"
+  risk: normal
+  params:
+    service: "^[a-zA-Z0-9_.-]+$"
+
+clear_temp:
+  type: ssh
+  target: "clear_temp.sh {dir}"
+  risk: low
+  params:
+    dir: "^/var/tmp/[a-zA-Z0-9_.-]+$"
+
+thread_dump:
+  type: ssh
+  target: "jcmd_dump.sh {process}"
+  risk: low
+  params:
+    process: "^[a-zA-Z0-9_.-]+$"
+
+avi_disable_pool_member:
+  type: jenkins
+  target: "avi-disable-member"
+  risk: normal
+  params:
+    vs: "^[a-zA-Z0-9_.-]+$"

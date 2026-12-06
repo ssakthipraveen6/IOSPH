@@ -1,0 +1,101 @@
+schema: 2
+app: performancecenter
+name: Performance Center
+owner_group: qa
+snow_ci: CI-PERFCENTER
+category: testing
+tier: tier2
+regions: [emea]
+enabled: true
+shared: [avi-emea, corp-ldap, nas-emea]
+components:
+  - id: url
+    kind: url
+    name: Performance Center UI
+    owner_group: qa
+    region: emea
+    hosts: ["https://performancecenter.example.internal"]
+    secret: performancecenter-token
+    depends_on: ["performancecenter/vip", "shared/avi-emea"]
+  - id: vip
+    kind: avi_vs
+    name: Performance Center Avi VIP
+    owner_group: network-edge
+    snow_ci: CI-PERFORMANCECENTER-VIP
+    region: emea
+    hosts: ["FILL-performancecenter-vs"]   # the Avi virtual service name
+    secret: avi-readonly
+    depends_on: ["shared/avi-emea"]
+  - id: db
+    kind: database
+    name: Performance Center Database
+    owner_group: dba
+    snow_ci: CI-PERFORMANCECENTER-DB
+    region: emea
+    engine: sqlserver
+    port: 1433
+    hosts_from: db             # database server in hosts/performancecenter.ini
+    secret: performancecenter-db-readonly
+  - id: nas
+    kind: nas_share
+    name: Performance Center Shared Storage
+    owner_group: storage
+    snow_ci: CI-PERFORMANCECENTER-NAS
+    region: emea
+    hosts: ["FILL:/vol/performancecenter_repo"]   # the NAS export path (remove "FILL:")
+    depends_on: ["shared/nas-emea"]
+  - id: stg-url
+    kind: url
+    name: Performance Center (staging)
+    owner_group: qa
+    snow_ci: CI-PERFORMANCECENTER-STG
+    region: emea
+    env: staging
+    hosts: ["https://performancecenter-stg.example.internal"]
+node_groups:
+  - id: load-generators
+    name: Load Generators
+    role: load_generator
+    os: windows
+    region: emea
+    expected_count: 10
+    hosts_from: load-generators
+    discovery: hosts
+    owner_group: qa
+  - id: pc-servers
+    name: Performance Center Servers
+    role: app_node
+    os: windows
+    region: emea
+    expected_count: 2
+    hosts_from: pc-servers
+    discovery: hosts
+    owner_group: qa
+  - id: stg-nodes
+    name: Performance Center Staging Servers
+    role: app_node
+    os: windows
+    region: emea
+    env: staging
+    expected_count: 1
+    hosts_from: stg-nodes
+    discovery: hosts
+    owner_group: qa
+
+# API paths for version, licence and load generators. Fill these in after checking them once
+# against your instance (`sentinel capture-fixtures --app performancecenter` saves the responses).
+# While they stay commented out, SENTINEL shows these as "not configured".
+# endpoints:
+#   version:
+#     app: {path: /LoadTest/rest/admin/version, field: Version}
+#   licence:
+#     path: /LoadTest/rest/admin/licenses
+#     expires_field: 0.ExpirationDate
+#     product: LoadRunner Enterprise
+#   members:
+#     load-generators:            # node group id; also set discovery: pack on that group
+#       path: /LoadTest/rest/admin/hosts
+#       name_field: Name
+#       state_field: Status
+#       online_values: [Operational, Idle]
+#       busy_values: [Running]

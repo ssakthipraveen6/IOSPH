@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -21,6 +21,7 @@ from sentinel.stores.metrics import MetricsClient, StoreUnavailable, call_instan
 from sentinel.switches import switches_for_request
 
 router = APIRouter(prefix="/api/estate", tags=["estate"])
+entity_router = APIRouter(prefix="/api/entity", tags=["entity"])
 
 _CODE_TO_STATUS = CODE_TO_STATUS
 
@@ -151,3 +152,95 @@ def get_estate(
         },
         "apps": apps_out,
     }
+
+
+@router.get("/map")
+@cached_view(15.0)
+def get_estate_map(
+    request: Request,
+    _user: SessionUser = Depends(require_role(Role.viewer)),
+    session: Session = Depends(get_session),
+) -> dict:
+    """God's View estate map: apps, components, shared infra, health, open anomalies & problems."""
+    from sentinel.api.topology import _fetch_states
+    from sentinel.predict.store import AnomalyRow
+
+    store: InventoryStore = request.app.state.inventory_store
+    metrics: MetricsClient = request.app.state.metrics
+    now = datetime.now(timezone.utc)
+    inv = store.current
+    sw = switches_for_request(request)
+
+    comp_states = _fetch_states(metrics, now)
+    open_anoms = session.scalars(select(AnomalyRow).where(AnomalyRow.ended.is_(None))).all()
+    rank = {"low": 1, "medium": 2, "high": 3}
+    anom_by_app: dict[str, list[AnomalyRow]] = {}
+    for a in open_anoms:
+        anom_by_app.setdefault(a.app, []).append(a)
+
+    open_probs = session.scalars(select(ProblemRow).where(ProblemRow.status == "open")).all()
+    prob_by_app: dict[str, int] = {}
+    for p in open_probs:
+        for app_id in getattr(p, "affected_apps", None) or []:
+            prob_by_app[app_id] = prob_by_app.get(app_id, 0) + 1
+
+    apps_map = []
+    for app_id, app in sorted(inv.apps.items()):
+        health = app_status(app_id, comp_states, inv, switches=sw)
+        anoms = anom_by_app.get(app_id, [])
+        worst_conf = max((a.confidence for a in anoms), key=lambda c: rank.get(c, 0), default=None)
+        apps_map.append(
+            {
+                "app": app_id,
+                "name": app.name,
+                "status": health.status,
+                "anomaly_count": len(anoms),
+                "worst_confidence": worst_conf,
+                "open_problems": prob_by_app.get(app_id, 0),
+                "shared": list(app.shared),
+                "components": [
+                    {
+                        "id": f"{app_id}/{c.id}",
+                        "name": c.name,
+                        "kind": c.kind,
+                        "status": comp_states[f"{app_id}/{c.id}"].status if f"{app_id}/{c.id}" in comp_states else "no_data",
+                    }
+                    for c in app.components
+                ],
+            }
+        )
+
+    shared_out = [
+        {"id": sid, "name": sh.name, "kind": sh.kind}
+        for sid, sh in sorted(inv.shared.items())
+    ]
+    return {"apps": apps_map, "shared": shared_out}
+
+
+@entity_router.get("/{kind}/{entity_id:path}")
+def get_entity_summary(
+    kind: str,
+    entity_id: str,
+    request: Request,
+    _user: SessionUser = Depends(require_role(Role.viewer)),
+) -> dict:
+    """Header & applicable tabs for unified EntityPage (app, host, database, avi, nas, component)."""
+    store: InventoryStore = request.app.state.inventory_store
+    inv = store.current
+    tabs_by_kind = {
+        "app": ["overview", "anomalies", "logs", "traces", "jvm", "changes", "incidents", "versions", "actions", "dependencies"],
+        "host": ["overview", "anomalies", "logs", "processes", "changes", "versions", "actions", "dependencies"],
+        "database": ["overview", "anomalies", "top_queries", "changes", "dependencies"],
+        "avi": ["overview", "anomalies", "dependencies"],
+        "nas": ["overview", "anomalies", "dependencies"],
+        "component": ["overview", "anomalies", "logs", "changes", "actions", "dependencies"],
+    }
+    if kind not in tabs_by_kind:
+        raise HTTPException(status_code=404, detail=f"Unknown entity kind '{kind}'")
+
+    title = entity_id
+    if kind == "app" and entity_id in inv.apps:
+        title = inv.apps[entity_id].name
+    elif kind in ("database", "component") and entity_id in inv.components:
+        title = inv.components[entity_id].name
+    return {"kind": kind, "id": entity_id, "title": title, "tabs": tabs_by_kind[kind]}

@@ -1,0 +1,45 @@
+schema: 2
+app: auto-remediation
+name: Auto-Remediation Service
+owner_group: platform
+snow_ci: CI-AUTO-REMEDIATION
+category: internal
+tier: tier2
+regions: [emea]
+pack: internal_service
+enabled: true
+shared: [cd-build, corp-sso, avi-emea]
+components:
+  - id: url
+    kind: url
+    name: Auto-Remediation API
+    owner_group: platform
+    region: emea
+    hosts: ["https://auto-remediation.example.internal"]
+    depends_on: ["auto-remediation/vip", "shared/cd-build"]
+  - id: vip
+    kind: avi_vs
+    name: Auto-Remediation Service Avi VIP
+    owner_group: network-edge
+    snow_ci: CI-AUTO-REMEDIATION-VIP
+    region: emea
+    hosts: ["FILL-auto-remediation-vs"]   # the Avi virtual service name
+    secret: avi-readonly
+    depends_on: ["shared/avi-emea"]
+  - id: stg-url
+    kind: url
+    name: Auto-Remediation Service (staging)
+    owner_group: platform
+    snow_ci: CI-AUTO-REMEDIATION-STG
+    region: emea
+    env: staging
+    hosts: ["https://auto-remediation-stg.example.internal"]
+node_groups:
+  - id: pods
+    name: Auto-Remediation Pods
+    role: app_node
+    os: linux
+    region: emea
+    expected_count: 0
+    discovery: k8s             # FILL: set expected_count to the replica count
+    owner_group: platform

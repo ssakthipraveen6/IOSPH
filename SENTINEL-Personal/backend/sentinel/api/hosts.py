@@ -7,10 +7,12 @@ from sqlalchemy.orm import Session
 
 from sentinel.api.cache import cached_view
 from sentinel.envscope import current_env, request_scopes
+from sentinel.health.host_pct import FS_UTIL as HOST_FS_UTIL, HOST_CPU_BUSY_QUERY, HOST_UP_QUERY
 from sentinel.auth.roles import Role, SessionUser, require_role
 from sentinel.db import get_session
 from sentinel.inventory.loader import InventoryStore
 from sentinel.itsm.models import ChangeRow
+from sentinel.stores.fanout import gather
 from sentinel.stores.logs import LogQuery
 from sentinel.stores.metrics import MetricsClient, StoreUnavailable
 
@@ -79,6 +81,7 @@ def _all_host_rows(request: Request, _user: SessionUser) -> list[dict]:
                     "host": h,
                     "app": app_id,
                     "component": f"{app_id}/{comp.id}",
+                    "pool": comp.id,
                     "os": store.current.host_os.get(h),
                     "os_version": None,
                     "site": "primary",
@@ -90,6 +93,27 @@ def _all_host_rows(request: Request, _user: SessionUser) -> list[dict]:
                     "last_seen": None,
                     "not_in_inventory": False,
                 }
+        for ng in app_file.node_groups:
+            if not ng.enabled:
+                continue
+            for h in ng.hosts:
+                if h not in inv_hosts:
+                    inv_hosts[h] = {
+                        "host": h,
+                        "app": app_id,
+                        "component": f"{app_id}/{ng.id}",
+                        "pool": ng.name or ng.id,
+                        "os": ng.os or store.current.host_os.get(h),
+                        "os_version": None,
+                        "site": "primary",
+                        "status": "no_data",
+                        "cpu_pct": None,
+                        "mem_pct": None,
+                        "worst_disk_pct": None,
+                        "agent_version": None,
+                        "last_seen": None,
+                        "not_in_inventory": False,
+                    }
 
     scope, everything = request_scopes(request)
     env_now = current_env.get()
@@ -99,12 +123,10 @@ def _all_host_rows(request: Request, _user: SessionUser) -> list[dict]:
     timeout_s = getattr(request.app.state.settings, "store_read_timeout_s", 15.0)
     res = gather(
         {
-            "up": lambda: metrics.instant("max by (host_name, host) (up)"),
-            "cpu": lambda: metrics.instant(
-                '100 * (1 - avg by (host_name, host) (rate({__name__=~"system_cpu_time(_seconds_total)?",state="idle"}[5m])))'
-            ),
+            "up": lambda: metrics.instant(HOST_UP_QUERY),
+            "cpu": lambda: metrics.instant(HOST_CPU_BUSY_QUERY),
             "mem": lambda: metrics.instant('max by (host_name, host) ({__name__=~"system_memory_utilization(_ratio)?",state="used"})'),
-            "disk": lambda: metrics.instant('max by (host_name, host) ({__name__=~"system_filesystem_utilization(_ratio)?"})'),
+            "disk": lambda: metrics.instant(f"max by (host_name, host) ({HOST_FS_UTIL})"),
         },
         timeout_s=timeout_s,
     )
@@ -124,6 +146,7 @@ def _all_host_rows(request: Request, _user: SessionUser) -> list[dict]:
                     "host": h,
                     "app": None,
                     "component": None,
+                    "pool": None,
                     "os": s.labels.get("os"),
                     "os_version": s.labels.get("os_version"),
                     "site": s.labels.get("sentinel_site", "primary"),
@@ -188,6 +211,69 @@ def list_hosts(
         return {"hosts": page, "total": total, "next_cursor": next_cursor}
 
     return {"hosts": rows}
+
+
+@router.get("/{host}/processes")
+def get_host_processes(
+    host: str,
+    request: Request,
+    _user: SessionUser = Depends(require_role(Role.viewer)),
+) -> dict:
+    """Per-process CPU, RSS memory, threads, and open files/handles with 1h sparkline."""
+    metrics: MetricsClient = request.app.state.metrics
+    safe = host.replace("\\", "").replace('"', "")
+    now = datetime.now(timezone.utc)
+    start = now - timedelta(hours=1)
+    timeout_s = getattr(request.app.state.settings, "store_read_timeout_s", 15.0)
+
+    queries = {
+        "cpu": f'sum by (process_executable_name, process_owner) (rate(process_cpu_time_seconds_total{{host_name="{safe}"}}[5m])) * 100',
+        "rss": f'max by (process_executable_name, process_owner) (process_memory_usage{{host_name="{safe}"}})',
+        "threads": f'max by (process_executable_name, process_owner) (process_threads{{host_name="{safe}"}})',
+        "fds": f'max by (process_executable_name, process_owner) (process_open_file_descriptors{{host_name="{safe}"}} or process_handles{{host_name="{safe}"}})',
+    }
+    res = gather(
+        {
+            **{k: (lambda q=q: metrics.instant(q)) for k, q in queries.items()},
+            "cpu_range": (lambda: metrics.range(queries["cpu"], start, now, 300)),
+        },
+        timeout_s=timeout_s,
+    )
+    degraded = any(isinstance(v, StoreUnavailable) for v in res.values())
+    procs: dict[str, dict] = {}
+
+    def _pname(labels: dict[str, str]) -> str:
+        return labels.get("process_executable_name") or labels.get("process") or "unknown"
+
+    for metric_key, field_name in (("cpu", "cpu_pct"), ("rss", "rss_bytes"), ("threads", "threads"), ("fds", "open_files")):
+        val = res[metric_key]
+        if isinstance(val, StoreUnavailable):
+            continue
+        for s in val:
+            name = _pname(s.labels)
+            row = procs.setdefault(
+                name,
+                {
+                    "name": name,
+                    "owner": s.labels.get("process_owner", ""),
+                    "cpu_pct": None,
+                    "rss_bytes": None,
+                    "threads": None,
+                    "open_files": None,
+                    "sparkline": [],
+                },
+            )
+            row[field_name] = round(float(s.value), 2)
+
+    cpu_rng = res["cpu_range"]
+    if not isinstance(cpu_rng, StoreUnavailable):
+        for ser in cpu_rng:
+            name = _pname(ser.labels)
+            if name in procs:
+                procs[name]["sparkline"] = [[int(t.timestamp()), round(v, 2)] for t, v in ser.points]
+
+    rows = sorted(procs.values(), key=lambda r: (-(r["cpu_pct"] or 0.0), -(r["rss_bytes"] or 0.0), r["name"]))
+    return {"host": host, "processes": rows, "degraded": degraded}
 
 
 @router.get("/{host}")

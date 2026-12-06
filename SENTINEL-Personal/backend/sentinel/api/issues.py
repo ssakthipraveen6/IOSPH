@@ -16,6 +16,7 @@ from sentinel.envscope import request_scope
 from sentinel.issues.models import IssueRow
 from sentinel.issues.sync import STATUS_SECTION
 from sentinel.settings_store import SettingRow
+from sentinel.timeutil import iso_utc as _iso
 
 router = APIRouter(prefix="/api/issues", tags=["issues"])
 
@@ -35,14 +36,6 @@ def priority_rank(priority: str | None) -> int:
         return 5
     word = re.sub(r"^priority[:/ _-]", "", priority.strip().lower())
     return _RANK.get(word.split()[0] if word else "", 5)
-
-
-def _iso(dt: datetime | None) -> str | None:
-    if dt is None:
-        return None
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    return dt.isoformat().replace("+00:00", "Z")
 
 
 @router.get("")

@@ -23,9 +23,9 @@
 | Plan agent waves and render host configs | `python -m sentinel.cli agents waves` / `agents render` |
 | Ports for the firewall team | `deploy/PORTS.md` (from `python -m sentinel.cli ports`) |
 | Offline bundle with checksums | `deploy/build-bundle.ps1` and `deploy/versions.json` |
-| Windows install, upgrade with rollback | `deploy/windows/install.ps1`, `upgrade.ps1` |
-| ClickHouse on RHEL 9 | `deploy/clickhouse/install-rhel.sh` |
-| Agent rollout | `deploy/agents/` (Ansible for Linux, PowerShell for Windows) |
+| Windows install, upgrade with rollback | `pre-req/01-windows-services/install.ps1`, `upgrade.ps1` |
+| ClickHouse on RHEL 9 | `pre-req/03-clickhouse-rhel/install-rhel.sh` |
+| Agent rollout | `pre-req/02-agent-and-probe/` (Ansible for Linux, PowerShell for Windows) |
 | Backups | `deploy/backup/` and `python -m sentinel.cli backup` |
 | Startup safety | `setup_check.py` refuses `SENTINEL_DIRECTORY=fake` and `SENTINEL_SECRET_PROVIDER=env` when `SENTINEL_ENVIRONMENT=prod` |
 
@@ -107,14 +107,14 @@
 
 ### Task 7 (Ops): ClickHouse on RHEL 9
 
-- [ ] Run `deploy/clickhouse/install-rhel.sh` on both nodes and on the Keeper VM, with `clickhouse.env` filled from `clickhouse.env.example`.
+- [ ] Run `pre-req/03-clickhouse-rhel/install-rhel.sh` on both nodes and on the Keeper VM, with `clickhouse.env` filled from `clickhouse.env.example`.
 - [ ] Check that both replicas see each other and that the `otel_logs` table exists on the `sentinel` cluster.
 - [ ] Check TLS on port 8443 with the company CA.
 - [ ] Check the users: the gateway writes with `clickhouse-write-password`, the API reads with `clickhouse-password`.
 
 ### Task 8 (Ops): SENTINEL on both Windows VMs
 
-- [ ] Run `deploy/windows/install.ps1` on VM 1, then VM 2. It installs the API, the worker, the otelcol gateway and VictoriaMetrics as Windows services.
+- [ ] Run `pre-req/01-windows-services/install.ps1` on VM 1, then VM 2. It installs the API, the worker, the otelcol gateway and VictoriaMetrics as Windows services.
 - [ ] Run the database migrations once: `alembic upgrade head` (from `C:\sentinel\current\backend`).
 - [ ] Point the Avi pool for the UI at both VMs on 8443, with health check `GET /api/health`. Same for the ingest VIP on 4318.
 - [ ] Run `python -m sentinel.cli doctor` on each VM.
@@ -123,8 +123,8 @@
 ### Task 9 (Ops): First agents in staging
 
 - [ ] Plan waves: `python -m sentinel.cli agents waves`. Start with 5 to 10 hosts from one app.
-- [ ] Render configs (`agents render`) and roll out with `deploy/agents/ansible` (Linux) or `deploy/agents/windows` (Windows).
-- [ ] Install the Kubernetes collectors per staging cluster: `sentinel agents render-k8s --app <app> --out <dir>`, create the ingest-token Secret, then the two `helm upgrade --install` commands (`deploy/agents/README.md`, section 5).
+- [ ] Render configs (`agents render`) and roll out with `pre-req/02-agent-and-probe/ansible` (Linux) or `pre-req/02-agent-and-probe/windows` (Windows).
+- [ ] Install the Kubernetes collectors per staging cluster: `sentinel agents render-k8s --app <app> --out <dir>`, create the ingest-token Secret, then the two `helm upgrade --install` commands (`pre-req/02-agent-and-probe/README.md`, section 5).
 - [ ] Point Avi syslog at the gateway on port 5514.
 - **Done when:** Collectors & agents shows every host in the wave as reporting, and Logs shows lines from them.
 - [ ] Open **Data readiness** (or run `sentinel readiness --fetch`). Every source should be `ok` or a deliberate `off`. Work through each `not configured`, `secret missing`, `no data` and `stale` row with its "Fix" text before moving on.
@@ -192,13 +192,14 @@ Each item is a test on the real system. Write the result in the checklist at the
 
 - [ ] Wave 1: 10 hosts from one app. Wait one day.
 - [ ] Wave 2: 10% of hosts. Wait one day.
-- [ ] Then the rest in waves of about 200 hosts. Roll a wave back with the scripts in `deploy/agents/` if CPU or memory on the hosts goes up more than expected.
+- [ ] Then the rest in waves of about 200 hosts. Roll a wave back with the scripts in `pre-req/02-agent-and-probe/` if CPU or memory on the hosts goes up more than expected.
 - [ ] Kubernetes collectors per cluster, then Avi syslog.
 
 ### Task 17 (Ops): Go-live checklist
 
 - [ ] Inventory: all 15 apps loaded, example apps removed or switched off.
-- [ ] Demo mode switched off.
+- [ ] Demo mode switched off (`SENTINEL_DEMO_ENV=false` in prod; see [production-readiness-map.md](production-readiness-map.md) for line-by-line settings).
+- [ ] Multi-env `request_scope` verified on `infra_catalog` and `infra_console_overview` in staging before prod rollout.
 - [ ] `sentinel readiness --markdown` attached to the go-live record: no source left `not_configured` or `secret_missing` except ones switched off on purpose (tracing stays off until phase 2).
 - [ ] Alert rules and on-call rota filled; first real alerts reach the right people.
 - [ ] Maintenance windows from the ServiceNow change calendar are in place.

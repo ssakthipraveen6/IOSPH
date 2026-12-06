@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ClusterPage } from "./ClusterPage";
@@ -38,8 +38,9 @@ describe("Kubernetes drill-down", () => {
     );
 
     expect(await screen.findByText("Prod K8s")).toBeInTheDocument();
-    expect(screen.getByText("1 / 2")).toBeInTheDocument();
-    expect(screen.getByText("1")).toBeInTheDocument();
+    const table = within(screen.getByRole("table")); // the KPI tiles repeat these numbers
+    expect(table.getByText("1 / 2")).toBeInTheDocument();
+    expect(table.getByText("1")).toBeInTheDocument();
   });
 
   it("renders cluster detail with nodes, namespaces, pvcs and breadcrumbs", async () => {

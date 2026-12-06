@@ -283,6 +283,7 @@ def _correlate(ctx: JobContext) -> None:
             else []
         )
         known_pids = {str((r.subject or {}).get("problem_id", "")) for r in existing_reqs}
+        new_cards: list[tuple[str, str, str]] = []
 
         for prob in problems:
             row = s.get(ProblemRow, prob.id)
@@ -324,9 +325,11 @@ def _correlate(ctx: JobContext) -> None:
                     snapshot_png=None,
                     internal_group=ctx.settings.internal_assignment_group,
                 )
+                new_req_id = str(uuid.uuid4())
+                new_cards.append((new_req_id, internal_draft.short_description, str(prob.root)))
                 s.add(
                     RequestRow(
-                        id=str(uuid.uuid4()),
+                        id=new_req_id,
                         kind="incident",
                         subject={
                             "problem_id": prob.id,
@@ -356,6 +359,12 @@ def _correlate(ctx: JobContext) -> None:
                 )
                 known_pids.add(prob.id)
         s.commit()
+    if new_cards and getattr(ctx.settings, "chatops_enabled", False):
+        from sentinel.api.actions import _post_approval_card
+
+        for rid, summary, root in new_cards:
+            _post_approval_card(ctx.settings, rid, "incident", summary, root)
+
 
 def _sync_changes(ctx: JobContext) -> None:
     snow = _get_snow(ctx)

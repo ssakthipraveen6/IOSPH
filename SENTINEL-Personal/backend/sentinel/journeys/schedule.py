@@ -19,6 +19,7 @@ from sentinel.inventory.models import Journey
 from sentinel.journeys.runner import JourneyRun, run_journey
 from sentinel.settings_store import SettingRow
 from sentinel.stores.metrics import Sample
+from sentinel.timeutil import iso_utc as _iso
 
 logger = logging.getLogger(__name__)
 
@@ -29,10 +30,6 @@ MAX_SHOT_BYTES = 1_500_000
 
 def journey_key(app: str, name: str) -> str:
     return f"{app}/{name}"
-
-
-def _iso(at: datetime) -> str:
-    return at.isoformat().replace("+00:00", "Z")
 
 
 def _load(session: Session) -> dict[str, Any]:

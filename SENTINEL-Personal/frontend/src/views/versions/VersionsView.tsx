@@ -3,6 +3,7 @@ import { DataTable } from "../../shared/DataTable";
 import { Donut, type DonutSlice } from "../../shared/Donut";
 import { EmptyState } from "../../shared/EmptyState";
 import { EntityLink } from "../../shared/EntityLink";
+import { KpiStrip } from "../../shared/KpiStrip";
 import { StatusPill, type HealthStatus } from "../../shared/StatusPill";
 import { useApi } from "../../shared/useApi";
 import { ViewFrame } from "../../shared/ViewFrame";
@@ -116,8 +117,21 @@ export function VersionsView() {
   const shownHosts = osFilter ? hosts.filter((h) => h.os === osFilter) : hosts;
   const nothing = !loading && categories.length === 0 && hosts.length === 0;
 
+  const eolHostCount = hosts.filter((h) => h.eol === "past" || h.eol === "near").length;
+  const hostDriftCount = hosts.filter((h) => h.drift).length + drift.length;
+
   return (
     <ViewFrame title="Versions & drift" loading={loading && !data} error={error}>
+      {!nothing && (
+        <KpiStrip
+          items={[
+            { label: "Tracked Categories", value: categories.length, sublabel: "Product & OS inventories", tone: "brand" },
+            { label: "Host OS Count", value: hosts.length, sublabel: "Reported servers", tone: "ok" },
+            { label: "OS / Config Drift", value: hostDriftCount, sublabel: "Out-of-baseline items", tone: hostDriftCount > 0 ? "warn" : "ok" },
+            { label: "Past / Near EOL", value: eolHostCount, sublabel: "Support lifecycle risk", tone: eolHostCount > 0 ? "crit" : "ok" },
+          ]}
+        />
+      )}
       {nothing ? (
         <EmptyState message="No version facts reported yet. Server OS comes from sentinel-probe; product versions from each app's API." />
       ) : (

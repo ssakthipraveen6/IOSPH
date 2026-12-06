@@ -7,6 +7,7 @@ import re
 from typing import Any
 
 import httpx
+from sentinel.timeutil import parse_time as _parse_time
 
 JIRA_FIELDS = "summary,status,priority,assignee,labels,issuetype,created,updated"
 _PAGE = 100
@@ -30,18 +31,6 @@ class Issue:
     labels: list[str] = field(default_factory=list)
     created_at: datetime | None = None
     updated_at: datetime | None = None
-
-
-def _parse_time(value: Any) -> datetime | None:
-    if not value:
-        return None
-    s = str(value).replace("Z", "+00:00")
-    # Jira sends +0000 without a colon.
-    s = re.sub(r"([+-]\d{2})(\d{2})$", r"\1:\2", s)
-    try:
-        return datetime.fromisoformat(s)
-    except ValueError:
-        return None
 
 
 def _check(resp: httpx.Response, what: str) -> None:

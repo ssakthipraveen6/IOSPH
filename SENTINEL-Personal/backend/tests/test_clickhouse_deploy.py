@@ -8,7 +8,7 @@ import xml.etree.ElementTree as ET
 import pytest
 
 ROOT = Path(__file__).parents[2]
-CH = ROOT / "deploy" / "clickhouse"
+CH = ROOT / "pre-req" / "03-clickhouse-rhel"
 
 
 def _bash() -> str | None:

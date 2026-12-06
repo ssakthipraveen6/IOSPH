@@ -4,6 +4,7 @@ import { EnvSwitch } from "./EnvSwitch";
 import { FindAsset } from "./FindAsset";
 import { Logo } from "./Logo";
 import { QuickSearch } from "./QuickSearch";
+import { useGlobalScope } from "./ScopeContext";
 import { TimeRange } from "./TimeRange";
 
 interface HeaderProps {
@@ -23,6 +24,9 @@ export function Header({
   onToggleTheme,
   onSignOut,
 }: HeaderProps) {
+  const { scope, clearScope } = useGlobalScope();
+  const pinnedLabel = [scope.region, scope.app, scope.host].filter(Boolean).join(" / ");
+
   return (
     <header
       style={{
@@ -52,6 +56,24 @@ export function Header({
       </div>
 
       <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+        {pinnedLabel && (
+          <button
+            type="button"
+            onClick={clearScope}
+            title="Clear pinned scope"
+            style={{
+              padding: "3px 8px",
+              fontSize: 12,
+              border: "1px solid var(--brand)",
+              borderRadius: 4,
+              background: "transparent",
+              color: "var(--brand)",
+              cursor: "pointer",
+            }}
+          >
+            Scope: {pinnedLabel} ×
+          </button>
+        )}
         <TimeRange />
         <EnvSwitch environments={user.environments} value={env} onChange={onEnvChange} />
         <button
@@ -69,7 +91,12 @@ export function Header({
         >
           {theme === "light" ? "Dark" : "Light"}
         </button>
-        <span style={{ fontSize: 13, color: "var(--muted)" }}>{user.display_name}</span>
+        <span
+          title={`${user.display_name} (${user.role})`}
+          style={{ fontSize: 13, color: "var(--text)", fontWeight: 500 }}
+        >
+          Welcome, {user.username}
+        </span>
         <button
           type="button"
           onClick={onSignOut}

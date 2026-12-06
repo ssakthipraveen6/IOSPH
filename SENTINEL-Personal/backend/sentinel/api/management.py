@@ -17,12 +17,34 @@ from sentinel.stores.metrics import MetricsClient, StoreUnavailable
 router = APIRouter(prefix="/api/management", tags=["management"])
 
 
+def _classify_issue_type(description: str) -> str:
+    """Group a ticket or alert description into a human-readable issue category."""
+    d = description.strip().lower()
+    if not d:
+        return "Other"
+    rules: tuple[tuple[tuple[str, ...], str], ...] = (
+        (("firmware", "upgrade", "patch", "version", "eol"), "Upgrade / Patching"),
+        (("failover", "restart", "reboot", "evict"), "Failover / Restart"),
+        (("disk", "storage", "nas", "volume", "inode", "snapshot", "space"), "Storage / Disk"),
+        (("cpu", "memory", "heap", "oom", "slow", "latency", "resize", "pool"), "Performance / Capacity"),
+        (("vip", "avi", "tls", "cert", "ssl", "dns", "network", "waf", "timeout"), "Network / TLS / VIP"),
+        (("db", "postgres", "sql", "vacuum", "lock", "replication", "query"), "Database"),
+        (("auth", "ldap", "sso", "permission", "access", "token", "login"), "Access / Auth"),
+        (("down", "unavailable", "health", "probe", "503", "outage"), "Availability / Down"),
+    )
+    for keywords, label in rules:
+        if any(k in d for k in keywords):
+            return label
+    return description.strip()[:36]
+
+
 def compute_management_summary(
     app: str,
     changes: list[dict],
     incidents: list[dict],
     requests: int | None = None,
     availability_pct: float | None = None,
+    ritms: int = 0,
 ) -> dict:
     app_incs = [i for i in incidents if i.get("app") == app]
     durations = [
@@ -50,6 +72,7 @@ def compute_management_summary(
         "app": app,
         "requests": requests,
         "incidents": len(app_incs),
+        "ritms": ritms,
         "changes": len(changes),
         "changes_followed_by_incident": followed,
         "top_cause": top_cause,
@@ -99,13 +122,43 @@ def get_management(
     except StoreUnavailable:
         pass
 
+    snow = getattr(request.app.state, "servicenow", None)
+    snow_incidents: list = []
+    snow_ritms: list = []
+    if snow is not None:
+        all_cis = [
+            ci
+            for app_file in store.current.apps.values()
+            for ci in [app_file.snow_ci, *(c.snow_ci for c in app_file.components if c.snow_ci)]
+            if ci
+        ]
+        try:
+            snow_incidents = snow.incidents(all_cis, start, end)
+        except Exception:  # noqa: BLE001
+            snow_incidents = []
+        try:
+            snow_ritms = snow.requests(all_cis, start, end)
+        except Exception:  # noqa: BLE001
+            snow_ritms = []
+
     apps = []
+    tickets: list[dict] = []
     for app_id, app_file in store.current.apps.items():
         app_cis = {app_file.snow_ci, *(c.snow_ci for c in app_file.components if c.snow_ci)}
-        app_changes = [
-            {"ci": c.ci, "at": c.planned_start}
-            for c in all_changes
+        app_change_rows = [
+            c for c in all_changes
             if c.ci in app_cis and c.planned_start and c.planned_start >= start
+        ]
+        app_ritm_rows = [c for c in app_change_rows if c.number.upper().startswith("RITM")]
+        app_chg_rows = [c for c in app_change_rows if not c.number.upper().startswith("RITM")]
+        app_snow_ritms = [r for r in snow_ritms if r.ci in app_cis]
+        app_snow_incs = [i for i in snow_incidents if i.ci in app_cis]
+
+        app_changes = [{"ci": c.ci, "at": c.planned_start} for c in app_chg_rows]
+        app_alerts = [
+            a for a in all_alerts
+            # App-wide alerts (api_down, url_down) carry the bare app id as component.
+            if a.component_id == app_id or a.component_id.startswith(f"{app_id}/")
         ]
         app_incidents = [
             {
@@ -115,15 +168,75 @@ def get_management(
                 "resolved": a.ended_at,
                 "cause": a.component_id,
             }
-            for a in all_alerts
-            # App-wide alerts (api_down, url_down) carry the bare app id as component.
-            if a.component_id == app_id or a.component_id.startswith(f"{app_id}/")
+            for a in app_alerts
+        ] + [
+            {
+                "app": app_id,
+                "ci": i.ci,
+                "started": i.opened_at or start,
+                "resolved": None,
+                "cause": i.short_description or i.number,
+            }
+            for i in app_snow_incs
         ]
+
+        for c in app_chg_rows:
+            tickets.append({
+                "app": app_id,
+                "kind": "CHG",
+                "number": c.number,
+                "description": c.short_description,
+                "issue_type": _classify_issue_type(c.short_description),
+            })
+        for r in app_ritm_rows:
+            tickets.append({
+                "app": app_id,
+                "kind": "RITM",
+                "number": r.number,
+                "description": r.short_description,
+                "issue_type": _classify_issue_type(r.short_description),
+            })
+        for r in app_snow_ritms:
+            tickets.append({
+                "app": app_id,
+                "kind": "RITM",
+                "number": r.number,
+                "description": r.short_description,
+                "issue_type": _classify_issue_type(r.short_description),
+            })
+        for a in app_alerts:
+            desc = f"{a.rule_id} ({a.component_id})"
+            tickets.append({
+                "app": app_id,
+                "kind": "INC",
+                "number": a.id,
+                "description": desc,
+                "issue_type": _classify_issue_type(desc),
+            })
+        for i in app_snow_incs:
+            desc = i.short_description or i.number
+            tickets.append({
+                "app": app_id,
+                "kind": "INC",
+                "number": i.number,
+                "description": desc,
+                "issue_type": _classify_issue_type(desc),
+            })
+
         vals = avail_by_app.get(app_id)
         avail_pct = round(100.0 * sum(vals) / len(vals), 2) if vals else None
-        apps.append(compute_management_summary(app_id, app_changes, app_incidents, requests=None, availability_pct=avail_pct))
+        apps.append(
+            compute_management_summary(
+                app_id,
+                app_changes,
+                app_incidents,
+                requests=None,
+                availability_pct=avail_pct,
+                ritms=len(app_ritm_rows) + len(app_snow_ritms),
+            )
+        )
 
-    return {"days": days, "apps": apps}
+    return {"days": days, "apps": apps, "tickets": tickets}
 
 
 @router.get("/missed")

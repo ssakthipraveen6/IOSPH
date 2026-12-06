@@ -56,6 +56,31 @@ describe("ReadinessView", () => {
   });
 });
 
+describe("ReadinessView golden signals", () => {
+  it("lists signals that need an exporter and hides the ones with data", async () => {
+    const withSignals: ReadinessResponse = {
+      ...body,
+      signals: [
+        {
+          app: "bitbucket", signal: "mirror_sync_lag", title: "Mirror sync lag", metrics: ["bitbucket_mirror_sync_lag_seconds"],
+          state: "needs_exporter", reason: "No SENTINEL collector writes bitbucket_mirror_sync_lag_seconds",
+          fix: "Expose it from Bitbucket", source: "pack",
+        },
+        {
+          app: "jenkins", signal: "queue", title: "Build queue", metrics: ["jenkins_queue_length"],
+          state: "ok", reason: "Data arrives", fix: "", source: "pack",
+        },
+      ],
+    };
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(withSignals), { status: 200 })));
+    withClient(<ReadinessView />);
+    expect(await screen.findByText("Mirror sync lag")).toBeInTheDocument();
+    expect(screen.getByText("Needs exporter")).toBeInTheDocument();
+    expect(screen.queryByText("Build queue")).toBeNull();
+    expect(screen.getByText(/1 of 2 app signals have no data/)).toBeInTheDocument();
+  });
+});
+
 describe("EmptyState", () => {
   it("says why a tile is empty from the cached readiness of its view", () => {
     withClient(<EmptyState />, "/network-edge", true);

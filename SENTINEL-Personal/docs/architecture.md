@@ -57,7 +57,7 @@ If this file and the code disagree, the code wins; tell Claude so this file can 
 
 ### What comes later (phase 2)
 - **Code-level tracing** (Java agent → transactions, slow calls, service map) is built but **off by default**. It is switched on per app when ready.
-- Not planned: developer status page, autonomous fixing without approval, CVE scanning as a product feature.
+- Not planned: autonomous fixing without approval. (CVE scanning `views/security/` and status page `views/status/` are built as optional/phase-gated views.)
 
 ---
 
@@ -70,8 +70,8 @@ If this file and the code disagree, the code wins; tell Claude so this file can 
 - Front end: React 18 + TypeScript + Vite, React Router, uPlot, `@tanstack/react-query`. Built UI is served by the API from `frontend/dist`.
 - Stores: VictoriaMetrics (2 nodes, every write to both), ClickHouse (2 replicas + Keeper; tables for logs and `otel_traces`).
 - Gateway: OpenTelemetry Collector contrib (pinned in `deploy/versions.json`). OTLP/HTTPS 4318, Avi syslog 5514, redaction from `config/redaction.yaml`. Config rendered by `sentinel render-gateway` and the `gateway_config` job when switches change.
-- Agents: otelcol per host (Windows or Linux template, OS from the hosts file) plus `probe/` (localhost vs VIP, NAS latency, NTP, packages, connections). Rendered by `sentinel agents render`; rolled out with `deploy/agents/` (Ansible or `Invoke-Wave.ps1`).
-- Windows services through WinSW: `victoriametrics`, `otelcol-gateway`, `sentinel-api`, `sentinel-worker`. Install with `deploy/windows/install.ps1`; control with `sentinel.ps1`. Dev: `sentinel-launch --env sentinel.dev.env all`.
+- Agents: otelcol per host (Windows or Linux template, OS from the hosts file) plus `probe/` (localhost vs VIP, NAS latency, NTP, packages, connections). Rendered by `sentinel agents render`; rolled out with `pre-req/02-agent-and-probe/` (Ansible or `Invoke-Wave.ps1`).
+- Windows services through WinSW: `victoriametrics`, `otelcol-gateway`, `sentinel-api`, `sentinel-worker`. Install with `pre-req/01-windows-services/install.ps1`; control with `sentinel.ps1`. Dev: `sentinel-launch --env sentinel.dev.env all`.
 - Ports and flows: `deploy/PORTS.md` (`sentinel ports` regenerates it).
 
 ### Code map (backend/sentinel)
@@ -91,7 +91,7 @@ If this file and the code disagree, the code wins; tell Claude so this file can 
 1. Agents/K8s/Avi → gateway → VictoriaMetrics (both) + ClickHouse. Worker pollers → VictoriaMetrics and PostgreSQL (`PackFactRow`, counts, versions, licences).
 2. Each minute: status per component (`sentinel_app_status`), alert rules, correlation into `problems`, change matching.
 3. Problem → approval request → (operator, then manager where required) → two linked ServiceNow incidents. Fix actions use the same approval flow and run through `actions/`.
-4. UI → `/api/*` (role-checked, view-gated by Features switches, env-scoped) → stores and PostgreSQL.
+4. UI → `/api/*` (role-checked, view-gated by Features switches, env-scoped, `/api/bootstrap` startup bundle, React Query + `sessionStorage` cache, idle prefetch, and `@cached_view` server cache) → stores and PostgreSQL. When the API is down, `ServiceUnavailablePage` / `unavailable.html` handles fallback + auto-retry.
 
 ### Non-negotiables
 - Secrets only via `get_secret` (CyberArk CCP in prod; prod refuses `env` provider and the `fake` directory). Never in YAML, hosts files, env files or the DB.
@@ -104,5 +104,6 @@ If this file and the code disagree, the code wins; tell Claude so this file can 
 - Plans 1–12: built. Plan 11 lives on as `docs/go-live-checklist.md`.
 - Plan 13 `docs/performance-and-demo-plan.md`: fast tiles, caching, stg_demo.
 - Plan 14 `docs/plan-14-goal-completion.md`: data readiness, auto discovery, correlation quality, tracing (phase 2, off by default). Built 5 Dec 2026.
+- Plan 15 `docs/plan-15-deep-analysis.md`, Plan 16 `docs/plan-16-control-plane-and-closing-gaps.md`, and consolidated Plan 17 `docs/plan-17-consolidated.md`: anomaly engine v2, process/JVM/PG query analysis, OpenSearch-level log query language, God's view, runbooks, canary rollout, alert backtest, reachability CVEs, and PIR/ChatOps.
 - Still to prove on real systems: `docs/validation-test-plan.md` (Windows services, real app APIs, CyberArk, agents, ServiceNow, tracing P1–P7).
-- Known gaps at time of writing: SSO sign-in, Versions page donut charts, Excel rota sync from the wiki (upload only). These are being worked on.
+- Built since initial draft: SSO sign-in (`auth/sso.py`), Versions page donut charts (`VersionsView.tsx`), wiki/Confluence rota sync (`oncall/sync.py`), Glass Dashboards (`ConsoleOverviewView`, `ScorecardView`, `DependenciesView`, tabbed `SecurityView` + `ServiceUnavailablePage`), and bidirectional ChatOps (`api/chatops.py`).

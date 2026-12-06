@@ -1,13 +1,16 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import { apiFetch } from "../../api/client";
 import { apiKey, queryClient } from "../../api/queryClient";
 import { ScopedChanges } from "../../shared/ScopedChanges";
 import { ScopedLogs } from "../../shared/ScopedLogs";
 import { DataTable } from "../../shared/DataTable";
+import { Meter } from "../../shared/ConsolePrimitives";
 import { AppIssues } from "../issues/IssuesView";
 import { AppTransactions } from "../traces/AppTransactions";
 import { EntityLink } from "../../shared/EntityLink";
 import { FixRequestButton } from "../../shared/FixRequestButton";
+import { KpiStrip } from "../../shared/KpiStrip";
 import { Skeleton } from "../../shared/Skeleton";
 import { StatusPill, type HealthStatus } from "../../shared/StatusPill";
 import { Tile } from "../../shared/Tile";
@@ -56,6 +59,7 @@ interface AppKeyData {
 interface AppDetail {
   app: string;
   name: string;
+  pack?: string;
   status: HealthStatus;
   counts?: AppCount[];
   golden_signals: Record<string, [number, number][]>;
@@ -64,18 +68,36 @@ interface AppDetail {
   open_alerts: Array<{ id: string; severity: string; message: string }>;
 }
 
+interface ComponentDetailPayload {
+  component: { id: string; short_id: string; name: string; kind: string; status: HealthStatus; hosts: string[] };
+  cards: Array<{ label: string; value: string }>;
+  unit: string;
+  chart_title: string;
+  timeseries: Array<{ label: string; points: [number, number | null][] }>;
+}
+
 export function AppPage() {
   const { app, comp } = useParams<{ app: string; comp?: string }>();
   const env = useEnv();
   const [selectedGroup, setSelectedGroup] = useState<string | null>(null);
-  const [tab, setTab] = useState<"overview" | "components" | "logs" | "changes" | "transactions" | "issues" | "ops">("overview");
-
+  const [tab, setTab] = useState<"overview" | "components" | "logs" | "changes" | "transactions" | "issues" | "ops" | "geo">("overview");
   useEffect(() => {
     setSelectedGroup(null);
   }, [app, env]);
 
   const appApi = useApi<AppDetail>(app ? `/api/apps/${app}` : null);
+  // Tabs follow the app's pack (set in its YAML), so prod apps need not use fixed ids.
+  const pack = appApi.data?.pack;
+  const isJenkins = pack === "jenkins";
+  const isGeo = pack === "artifactory" || pack === "bitbucket";
   const keyApi = useApi<AppKeyData>(app ? `/api/apps/${app}/key` : null);
+  const compApi = useApi<ComponentDetailPayload>(
+    app && comp ? `/api/apps/${app}/components/${encodeURIComponent(comp)}` : null
+  );
+  const geoApi = useApi<{
+    regions?: Array<{ region: string; role: string; components: number; storage_pct: number | null }>;
+    lag_series?: Array<{ label: string; points: [number, number | null][] }>;
+  }>(app && isGeo && tab === "geo" ? `/api/infra/geo/${encodeURIComponent(app)}` : null);
   const excelApi = useApi<{ apps?: Array<{ app: string }> }>("/api/excel-dashboards");
   const catalogueApi = useApi<{ actions?: Array<{ component_id: string; action_id: string; title: string }> }>(
     comp ? "/api/actions/catalogue" : null
@@ -121,11 +143,76 @@ export function AppPage() {
             Dashboard
           </Link>
         )}
+        {app && (
+          <button
+            type="button"
+            onClick={async () => {
+              await apiFetch(`/api/switches/app/${encodeURIComponent(app)}`, {
+                method: "PUT",
+                body: JSON.stringify({
+                  on: false,
+                  reason: `Paused from ${app} detail header`,
+                  until: new Date(Date.now() + 3600 * 1000).toISOString(),
+                }),
+              });
+              window.dispatchEvent(new CustomEvent("sentinel:switches-updated"));
+            }}
+            style={{
+              marginLeft: "auto",
+              padding: "4px 10px",
+              fontSize: 12,
+              borderRadius: 4,
+              border: "1px solid var(--line)",
+              background: "var(--panel)",
+              color: "var(--text)",
+              cursor: "pointer",
+            }}
+          >
+            Pause alerts (1h)
+          </button>
+        )}
+        <Link to="/features" style={{ fontSize: 12, color: "var(--muted)" }}>
+          Switches
+        </Link>
       </div>
 
       {appApi.error && !data && (
         <div role="alert" style={{ color: "var(--crit)", fontSize: 13 }}>
           {appApi.error}
+        </div>
+      )}
+
+      {comp && compApi.data && (
+        <div className="kpi-card" style={{ borderTop: "3px solid var(--brand)", display: "flex", flexDirection: "column", gap: 12 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            <strong style={{ fontSize: 15 }}>Component deep analysis: {compApi.data.component.name}</strong>
+            <StatusPill status={compApi.data.component.status} />
+            <span style={{ fontSize: 12, color: "var(--muted)" }}>kind: {compApi.data.component.kind}</span>
+            <Link to={`/apps/${app}`} style={{ marginLeft: "auto", fontSize: 12, color: "var(--brand)" }}>
+              Clear component focus
+            </Link>
+          </div>
+          {compApi.data.cards.length > 0 && (
+            <KpiStrip
+              items={compApi.data.cards.map((c) => ({
+                label: c.label,
+                value: c.value,
+                tone: compApi.data?.component.status === "critical" ? "crit" : compApi.data?.component.status === "warning" ? "warn" : "ok",
+              }))}
+            />
+          )}
+          <div style={{ background: "var(--panel)", border: "1px solid var(--line)", borderRadius: 8, padding: 10 }}>
+            <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>{compApi.data.chart_title}</div>
+            <TimeSeries series={compApi.data.timeseries} unit={compApi.data.unit} height={150} />
+          </div>
+          {compApi.data.component.hosts.length > 0 && (
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", fontSize: 12 }}>
+              <span style={{ color: "var(--muted)" }}>Hosts:</span>
+              {compApi.data.component.hosts.map((h) => (
+                <EntityLink key={h} kind="host" id={h} />
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -144,7 +231,7 @@ export function AppPage() {
       )}
 
       <div style={{ display: "flex", gap: 8, borderBottom: "1px solid var(--line)", paddingBottom: 8 }}>
-        {(["overview", "components", "logs", "changes", "transactions", "issues", ...(app === "jenkins" ? ["ops" as const] : [])] as const).map((t) => (
+        {(["overview", "components", "logs", "changes", "transactions", "issues", ...(isJenkins ? ["ops" as const] : []), ...(isGeo ? ["geo" as const] : [])] as const).map((t) => (
           <button
             key={t}
             type="button"
@@ -306,7 +393,34 @@ export function AppPage() {
       {tab === "transactions" && app && <AppTransactions app={app} />}
       {tab === "issues" && app && <AppIssues appId={app} />}
 
-      {tab === "ops" && app === "jenkins" && <JenkinsOps />}
+      {tab === "ops" && isJenkins && <JenkinsOps />}
+
+      {tab === "geo" && isGeo && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 10 }}>
+            {(geoApi.data?.regions ?? []).map((r) => (
+              <div key={r.region} className="kpi-card" style={{ borderTop: `3px solid ${r.role === "Primary" ? "var(--brand)" : "var(--ok)"}` }}>
+                <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 700, fontSize: 14 }}>
+                  <span>{r.region}</span>
+                  <span style={{ fontSize: 12, color: "var(--muted)" }}>{r.role}</span>
+                </div>
+                <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 4 }}>
+                  {r.components} components
+                </div>
+                {r.storage_pct !== null && (
+                  <div style={{ marginTop: 8 }}>
+                    <Meter pct={r.storage_pct} tone={r.storage_pct >= 85 ? "warn" : "ok"} />
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+          <div className="kpi-card">
+            <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>Replication lag (1h)</div>
+            <TimeSeries series={geoApi.data?.lag_series ?? []} unit="s" height={160} />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

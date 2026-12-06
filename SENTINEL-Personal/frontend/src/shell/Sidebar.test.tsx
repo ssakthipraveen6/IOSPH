@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import { Sidebar } from "./Sidebar";
@@ -24,13 +24,13 @@ describe("Sidebar", () => {
     expect(impact?.tagName).toBe("A");
   });
 
-  it("renders all 8 agreed menu groups", () => {
+  it("renders all 7 agreed menu groups", () => {
     render(
       <MemoryRouter initialEntries={["/home"]}>
         <Sidebar collapsed={false} onToggle={() => {}} maxPhase={3} />
       </MemoryRouter>
     );
-    for (const grp of ["Overview", "Respond", "Observe", "Investigate", "Plan & prevent", "Report", "Administer", "Demo"]) {
+    for (const grp of ["Overview", "Respond", "Observe", "Investigate", "Plan & prevent", "Report", "Administer"]) {
       expect(screen.getByText(grp)).toBeTruthy();
     }
     expect(screen.getByText("Network edge (Avi)")).toBeTruthy();
@@ -45,5 +45,35 @@ describe("Sidebar", () => {
     );
     expect(screen.queryByText("Kubernetes")).toBeNull();
     expect(screen.getByText("Home")).toBeTruthy();
+  });
+
+  it("hides admin-only Features link for non-admin users", () => {
+    render(
+      <MemoryRouter initialEntries={["/home"]}>
+        <Sidebar collapsed={false} onToggle={() => {}} maxPhase={3} userRole="viewer" />
+      </MemoryRouter>
+    );
+    expect(screen.queryByText("Features")).toBeNull();
+    expect(screen.queryByText("Settings")).toBeNull();
+    expect(screen.getByText("Home")).toBeTruthy();
+  });
+
+  it("pins starred views to Favorites per user", () => {
+    window.localStorage.clear();
+    const { rerender } = render(
+      <MemoryRouter initialEntries={["/home"]}>
+        <Sidebar collapsed={false} onToggle={() => {}} maxPhase={3} username="alice" />
+      </MemoryRouter>
+    );
+    expect(screen.queryByText("Favorites", { selector: "div" })).toBeNull();
+    fireEvent.click(screen.getByLabelText("Favorite Hosts"));
+    expect(screen.getAllByText("Hosts").length).toBe(2);
+
+    rerender(
+      <MemoryRouter initialEntries={["/home"]}>
+        <Sidebar collapsed={false} onToggle={() => {}} maxPhase={3} username="bob" />
+      </MemoryRouter>
+    );
+    expect(screen.getAllByText("Hosts").length).toBe(1);
   });
 });

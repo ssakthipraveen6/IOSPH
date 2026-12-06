@@ -13,7 +13,7 @@ from sqlalchemy.orm import Mapped, Session, mapped_column
 from sentinel.envscope import allowed_environments
 from sentinel.audit import record
 from sentinel.auth.ldap import BadCredentials, DirectoryUnavailable
-from sentinel.auth.roles import Role, SessionUser, get_current_user, require_role, role_for_groups
+from sentinel.auth.roles import Role, SessionUser, get_current_user, require_role, resolve_user_role
 from sentinel.auth.sso import OidcClient, SsoError, sso_config_problem
 from sentinel.auth.session import (
     CSRF_COOKIE,
@@ -110,7 +110,7 @@ def login(
             content={"error": "Sign-in service unavailable."},
         )
 
-    role = role_for_groups(dir_user.groups, settings.group_roles)
+    role = resolve_user_role(dir_user.username, dir_user.groups, settings)
     if role is None:
         record(session, body.username, "auth.login_failed", body.username, {"reason": "no_group"})
         return JSONResponse(
@@ -274,7 +274,7 @@ def sso_callback(
         record(session, "sso", "auth.login_failed", "sso", {"reason": str(exc)})
         return _sso_failed(str(exc))
 
-    role = role_for_groups(user.groups, settings.group_roles)
+    role = resolve_user_role(user.username, user.groups, settings)
     if role is None:
         record(session, user.username, "auth.login_failed", user.username, {"reason": "no_group", "via": "sso"})
         return _sso_failed("You are not in a SENTINEL group.")

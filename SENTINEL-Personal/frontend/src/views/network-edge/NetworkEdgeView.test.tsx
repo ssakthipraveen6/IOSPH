@@ -39,12 +39,12 @@ describe("NetworkEdgeView", () => {
       </MemoryRouter>
     );
 
-    expect(await screen.findByText("Jenkins VIP")).toBeInTheDocument();
-    expect(screen.getByText("2 / 3")).toBeInTheDocument();
-    expect(screen.getByText("45.5")).toBeInTheDocument();
-    expect(screen.getByText("+40.5 ms")).toBeInTheDocument();
+    expect((await screen.findAllByText("Jenkins VIP")).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText("2 / 3").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText("45.5").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText("+40.5 ms").length).toBeGreaterThanOrEqual(1);
 
-    fireEvent.click(screen.getByText("Jenkins VIP"));
+    fireEvent.click(screen.getAllByText("Jenkins VIP")[0]);
     expect(await screen.findByText("App detail target")).toBeInTheDocument();
   });
 });

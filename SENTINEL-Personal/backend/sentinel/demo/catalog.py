@@ -3,13 +3,35 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import datetime, timezone
+from functools import lru_cache
+import json
 import math
+from pathlib import Path
 import random
 import zlib
 
 from sentinel.stores.metrics import Sample
 
 DEMO_ENV = "stg_demo"
+
+# Editable sample values: hosts listed here show these CPU / memory / disk numbers in DEMO.
+DEMO_VALUES_FILE = Path(__file__).resolve().parents[3] / "demo" / "sample-metrics-snapshot.json"
+
+
+@lru_cache(maxsize=1)
+def _pinned_hosts() -> dict[str, dict]:
+    """host -> {cpu_pct, mem_pct, disk_pct} from demo/sample-metrics-snapshot.json (empty if the file is absent)."""
+    try:
+        data = json.loads(DEMO_VALUES_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {h["host"]: h for h in data.get("hosts", []) if isinstance(h, dict) and h.get("host")}
+
+
+def _pinned(host: str, key: str, r: random.Random) -> float | None:
+    """The file's value as a 0-1 ratio with a little noise, so graphs still move."""
+    v = _pinned_hosts().get(host, {}).get(key)
+    return None if v is None else min(0.99, max(0.0, float(v) / 100.0 + r.uniform(-0.01, 0.01)))
 
 # Per-component story overrides so validation screens show realistic warnings & failures.
 STORY = {
@@ -109,6 +131,7 @@ def _cpu_util(ctx: dict, t: datetime) -> list[Sample]:
         r = _rng("cpu", h, t)
         busy = 0.95 if h == STORY["high_cpu_host"] else _diurnal(t, 0.28, 0.12, 0.05, r)
         busy = min(0.98, max(0.05, busy))
+        busy = _pinned(h, "cpu_pct", r) or busy
         out.append(_sample("system_cpu_utilization_ratio", round(busy, 3), t, host_name=h, cpu="cpu0", state="user", sentinel_app=app_id))
         out.append(_sample("system_cpu_utilization_ratio", round(1.0 - busy, 3), t, host_name=h, cpu="cpu0", state="idle", sentinel_app=app_id))
     return out
@@ -132,6 +155,7 @@ def _mem_util(ctx: dict, t: datetime) -> list[Sample]:
             continue
         r = _rng("mem", h, t)
         used = min(0.95, _diurnal(t, 0.58, 0.06, 0.03, r))
+        used = _pinned(h, "mem_pct", r) or used
         out.append(_sample("system_memory_utilization_ratio", round(used, 3), t, host_name=h, state="used", sentinel_app=app_id))
     return out
 
@@ -149,6 +173,7 @@ def _fs_util(ctx: dict, t: datetime) -> list[Sample]:
             used = max(0.45, min(0.95, 0.91 - days_ago * 0.015))
         else:
             used = min(0.85, _diurnal(t, 0.48, 0.02, 0.01, r))
+            used = _pinned(h, "disk_pct", r) or used  # the filling-disk story keeps its trend
         out.append(_sample("system_filesystem_utilization_ratio", round(used, 3), t, host_name=h, mount="/", sentinel_app=app_id))
     return out
 

@@ -91,6 +91,7 @@ def main(argv: list[str] | None = None) -> int:
     ag_tr = ag_sub.add_parser("render-tracing", help="write the Java agent settings for each server of an app with tracing on")
     ag_tr.add_argument("--app", required=True)
     ag_tr.add_argument("--out", required=True, type=Path, help="one <host>.env file per server is written here")
+    ag_tr.add_argument("--all-java", action="store_true", help="set host-wide JAVA_TOOL_OPTIONS (internal apps only)")
 
     ag_k8s = ag_sub.add_parser("render-k8s", help="write the Helm values of the SENTINEL collectors for each Kubernetes cluster of an app")
     ag_k8s.add_argument("--app", required=True)
@@ -254,7 +255,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "agents" and args.ag_command == "render-tracing":
-        from sentinel.collect.tracing_agent import render_tracing_env, tracing_hosts
+        from sentinel.collect.tracing_agent import render_all_java_on_host, render_tracing_env, tracing_hosts
 
         app = store.current.apps.get(args.app)
         if app is None:
@@ -272,7 +273,12 @@ def main(argv: list[str] | None = None) -> int:
         for host, comp_id in hosts:
             os_family = store.current.host_os.get(host, "linux")
             path = args.out / f"{host}.env"
-            path.write_text(render_tracing_env(args.app, comp_id, host, store.current, env_name, os_family), encoding="utf-8")
+            content = (
+                render_all_java_on_host(args.app, comp_id, host, store.current, env_name, os_family)
+                if args.all_java
+                else render_tracing_env(args.app, comp_id, host, store.current, env_name, os_family)
+            )
+            path.write_text(content, encoding="utf-8")
             print(f"{host}: {path}")
         print("Re-render the SENTINEL agent on these servers too ('sentinel agents render') so it forwards traces.")
         return 0
@@ -298,7 +304,7 @@ def main(argv: list[str] | None = None) -> int:
                 path = args.out / f"{comp.id}-{kind}-values.yaml"
                 path.write_text(text, encoding="utf-8")
                 print(f"{args.app}/{comp.id}: {path}")
-        print(f"Create the Secret '{settings.k8s_ingest_token_secret_name}' (key 'token') in the collector namespace, then run helm (deploy/agents/README.md, section 5).")
+        print(f"Create the Secret '{settings.k8s_ingest_token_secret_name}' (key 'token') in the collector namespace, then run helm (pre-req/02-agent-and-probe/README.md, section 5).")
         return 0
 
     if args.command == "inventory" and args.inv_command == "check":

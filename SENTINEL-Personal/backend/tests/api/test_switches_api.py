@@ -1,4 +1,4 @@
-"""API tests for /api/switches and /api/ui-config."""
+"""API tests for /api/switches and /api/bootstrap."""
 from fastapi.testclient import TestClient
 
 from sentinel.auth.ldap import DirectoryUser
@@ -87,8 +87,8 @@ def test_switches_api_role_check_and_audit(tmp_path):
     )
     assert r_off.status_code == 200
 
-    # /api/ui-config reports kubernetes in views_off
-    ui_cfg = c.get("/api/ui-config").json()
+    # /api/bootstrap reports kubernetes in views_off
+    ui_cfg = c.get("/api/bootstrap").json()
     assert "kubernetes" in ui_cfg["views_off"]
     assert ui_cfg["views_off_detail"]["kubernetes"]["by"] == "admin"
     assert ui_cfg["views_off_detail"]["kubernetes"]["reason"] == "no k8s in staging"

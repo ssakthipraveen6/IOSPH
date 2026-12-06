@@ -42,7 +42,9 @@ def _rules() -> list[_Rule]:
     from sentinel.correlate.missed import MissedDetectionRow
     from sentinel.inventory.links import DiscoveredLinkRow
     from sentinel.itsm.models import ChangeRow
+    from sentinel.jobs.db_jobs import DbQueryStatRow
     from sentinel.maintenance import MaintenanceWindowRow
+    from sentinel.predict.store import AnomalyRow
     from sentinel.security.scan import CveFindingRow
 
     change_times = [
@@ -58,6 +60,10 @@ def _rules() -> list[_Rule]:
               lambda c: and_(ProblemRow.status != "open", ProblemRow.started_at < c)),
         _Rule("alerts", AlertRow, AlertRow.id,
               lambda c: and_(AlertRow.ended_at.is_not(None), AlertRow.ended_at < c)),
+        _Rule("anomalies", AnomalyRow, AnomalyRow.id,
+              lambda c: and_(AnomalyRow.ended.is_not(None), AnomalyRow.ended < c)),
+        _Rule("db_query_stats", DbQueryStatRow, DbQueryStatRow.id,
+              lambda c: DbQueryStatRow.bucket < c),
         # A change goes once every time it has is older than the cutoff.
         _Rule("changes", ChangeRow, ChangeRow.number,
               lambda c: and_(

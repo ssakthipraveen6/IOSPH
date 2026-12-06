@@ -191,6 +191,9 @@ class Scope:
                 if c.snow_ci:
                     sc.cis.add(c.snow_ci)
             for g in app.node_groups:
+                # Agents on node-group hosts stamp sentinel.component as "<app>/<group id>"
+                # (collect.agent_config._find_host), so logs and series use that id.
+                sc.components.add(f"{app_id}/{g.id}")
                 sc.hosts.update(g.hosts)
                 if g.snow_ci:
                     sc.cis.add(g.snow_ci)

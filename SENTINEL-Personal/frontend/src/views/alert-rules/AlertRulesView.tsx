@@ -54,6 +54,27 @@ export function AlertRulesView() {
   const [forS, setForS] = useState(kind === "log" ? "0" : "300");
   const [severity, setSeverity] = useState("warning");
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const [backtestText, setBacktestText] = useState<string | null>(null);
+
+  async function backtestRule() {
+    setBacktestText(null);
+    const r = await apiFetch("/api/alerts/rules/backtest", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: name || "preview",
+        kind,
+        query,
+        op,
+        threshold: Number(threshold),
+        for_s: Number(forS),
+        severity,
+        scope: app ? { app } : {},
+      }),
+    });
+    const d = await r.json().catch(() => ({}));
+    setBacktestText(r.ok ? `Backtest: ${d.matches ?? d.count ?? 0} historical matches` : d.detail ?? `HTTP ${r.status}`);
+  }
 
   async function save() {
     setMessage(null);
@@ -161,10 +182,14 @@ export function AlertRulesView() {
             <button type="submit" style={{ ...inputStyle, background: "var(--brand)", color: "#fff", border: "none", cursor: "pointer" }}>
               Save rule
             </button>
+            <button type="button" onClick={() => void backtestRule()} style={{ ...inputStyle, cursor: "pointer" }}>
+              Test this rule
+            </button>
             <button type="button" onClick={() => setShowForm(false)} style={{ ...inputStyle, cursor: "pointer" }}>
               Cancel
             </button>
           </div>
+          {backtestText && <div style={{ gridColumn: "1 / -1", fontSize: 12, color: "var(--muted)" }}>{backtestText}</div>}
         </form>
       )}
 

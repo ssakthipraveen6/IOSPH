@@ -20,3 +20,5 @@ import sentinel.packs.facts  # noqa: F401
 import sentinel.predict.store  # noqa: F401
 import sentinel.security.scan  # noqa: F401
 import sentinel.settings_store  # noqa: F401
+import sentinel.jobs.db_jobs  # noqa: F401
+import sentinel.logs.saved  # noqa: F401

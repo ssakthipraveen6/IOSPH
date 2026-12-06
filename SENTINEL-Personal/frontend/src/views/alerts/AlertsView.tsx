@@ -1,8 +1,10 @@
 import { useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { apiFetch } from "../../api/client";
 import { DataTable } from "../../shared/DataTable";
 import { EmptyState } from "../../shared/EmptyState";
 import { EntityLink } from "../../shared/EntityLink";
+import { KpiStrip } from "../../shared/KpiStrip";
 import { StatusPill } from "../../shared/StatusPill";
 import { readApiError, useApi } from "../../shared/useApi";
 import { ViewFrame } from "../../shared/ViewFrame";
@@ -135,7 +137,12 @@ export function AlertsView() {
   const dynatrace = useApi<DynatraceFeed>("/api/dynatrace/problems");
   const rank = ROLE_RANK[me.data?.user?.role ?? "viewer"] ?? 0;
   const [message, setMessage] = useState<string | null>(null);
-  const items = inbox.data?.items ?? [];
+  const [params] = useSearchParams();
+  const focusId = params.get("id");
+  const allItems = inbox.data?.items ?? [];
+  const focused = focusId ? allItems.filter((i) => i.id === focusId) : [];
+  // A link from Correlation or a chat card opens one alert; if it has cleared, show everything.
+  const items = focused.length > 0 ? focused : allItems;
 
   async function acknowledge(id: string) {
     const r = await apiFetch(`/api/inbox/${encodeURIComponent(id)}/ack`, { method: "POST" });
@@ -181,6 +188,27 @@ export function AlertsView() {
         </div>
       }
     >
+      {items.length > 0 && (
+        <div style={{ marginBottom: 12 }}>
+          <KpiStrip
+            items={[
+              { label: "Open Inbox Alerts", value: items.length, sublabel: "Active alert items", tone: "brand" },
+              {
+                label: "Critical",
+                value: items.filter((i) => String(i.severity).toLowerCase() === "critical").length,
+                sublabel: "Immediate paging",
+                tone: items.some((i) => String(i.severity).toLowerCase() === "critical") ? "crit" : "ok",
+              },
+              {
+                label: "Acknowledged",
+                value: items.filter((i) => Boolean(i.acknowledged_by)).length,
+                sublabel: "Claimed by operator",
+                tone: "ok",
+              },
+            ]}
+          />
+        </div>
+      )}
       <div data-testid="oncall-now" style={{ fontSize: 13, marginBottom: 12, color: "var(--muted)" }}>
         {shift ? (
           <>
@@ -199,6 +227,12 @@ export function AlertsView() {
       {message && (
         <div role="status" style={{ fontSize: 13, marginBottom: 12 }}>
           {message}
+        </div>
+      )}
+      {focusId && !inbox.loading && (
+        <div role="status" data-testid="alert-focus" style={{ fontSize: 13, marginBottom: 12 }}>
+          {focused.length > 0 ? `Showing alert ${focusId}. ` : `Alert ${focusId} is no longer in the inbox (it has cleared). Showing all firing alerts. `}
+          <Link to="/alerts">Show all alerts</Link>
         </div>
       )}
       {items.length === 0 && !inbox.loading ? (

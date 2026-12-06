@@ -9,11 +9,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from sentinel.audit import record
+from sentinel.api.cache import cached_view
 from sentinel.envscope import request_scope
 from sentinel.alerts.engine import AlertRow
 from sentinel.auth.roles import Role, SessionUser, require_role
 from sentinel.db import get_session
 from sentinel.oncall.rota import RotaError, current_shift, import_rota, save_rota
+from sentinel.timeutil import iso_utc as _iso
 
 MAX_ROTA_BYTES = 2_000_000
 
@@ -65,6 +67,7 @@ def download_template(_user: SessionUser = Depends(require_role(Role.viewer))):
 
 
 @router.get("/api/inbox")
+@cached_view(10.0)
 def list_inbox(
     request: Request,
     _user: SessionUser = Depends(require_role(Role.viewer)),
@@ -90,10 +93,6 @@ def list_inbox(
         for r in rows
     ]
     return {"items": items}
-
-
-def _iso(at: datetime | None) -> str | None:
-    return at.isoformat().replace("+00:00", "Z") if at else None
 
 
 @router.post("/api/inbox/{alert_id}/ack")

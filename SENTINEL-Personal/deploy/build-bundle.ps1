@@ -28,11 +28,17 @@ if (-not (Test-Path $Pip)) { $Pip = "pip" }
 if ($LASTEXITCODE -ne 0) { throw "pip wheel failed" }
 
 Copy-Item -Recurse -Force (Join-Path $Root "backend\sentinel") (Join-Path $Stage "backend\sentinel")
+Get-ChildItem -Path (Join-Path $Stage "backend\sentinel") -Recurse -Directory -Filter "__pycache__" | Remove-Item -Recurse -Force
 Copy-Item -Recurse -Force (Join-Path $Root "backend\migrations") (Join-Path $Stage "backend\migrations")
 Copy-Item -Force (Join-Path $Root "backend\pyproject.toml") (Join-Path $Stage "backend\pyproject.toml")
 Copy-Item -Force (Join-Path $Root "backend\alembic.ini") (Join-Path $Stage "backend\alembic.ini")
 Copy-Item -Recurse -Force (Join-Path $Root "deploy") (Join-Path $Stage "deploy")
+Copy-Item -Recurse -Force (Join-Path $Root "pre-req") (Join-Path $Stage "pre-req")
 Copy-Item -Recurse -Force (Join-Path $Root "config") (Join-Path $Stage "config")
+Remove-Item -Force (Join-Path $Stage "config\secrets.local.env") -ErrorAction SilentlyContinue
+if (Test-Path (Join-Path $Root "inventory")) {
+  Copy-Item -Recurse -Force (Join-Path $Root "inventory") (Join-Path $Stage "inventory")
+}
 
 # ---------------------------------------------------------------------------
 # Agent bundles (otelcol-contrib + sentinel-probe + WinSW), checked by SHA-256
@@ -83,7 +89,7 @@ Copy-Item -Force $WinSW (Join-Path $AgentWin "WinSW-x64.exe")
 Copy-Item -Force (Join-Path $ProbeBuild "dist\sentinel-probe.exe") (Join-Path $AgentWin "sentinel-probe.exe")
 Copy-Item -Force $LinRpm (Join-Path $AgentLin "otelcol-contrib.rpm")
 Copy-Item -Force (Join-Path $ProbeBuild "sentinel-probe.pyz") (Join-Path $AgentLin "sentinel-probe.pyz")
-Copy-Item -Recurse -Force (Join-Path $Root "deploy\agents") (Join-Path $Stage "agents")
+Copy-Item -Recurse -Force (Join-Path $Root "pre-req\02-agent-and-probe") (Join-Path $Stage "agents")
 
 # OpenTelemetry Java agent for phase 2 tracing. Bundled only once its SHA-256 is filled in
 # deploy\versions.json; the install folders are C:\sentinel\agent and /opt/sentinel/agent.

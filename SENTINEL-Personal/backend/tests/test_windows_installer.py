@@ -4,7 +4,7 @@ import re
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).parents[2]
-WIN = ROOT / "deploy" / "windows"
+WIN = ROOT / "pre-req" / "01-windows-services"
 
 
 def _install() -> str:

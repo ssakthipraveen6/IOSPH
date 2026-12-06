@@ -6,6 +6,7 @@ import yaml
 from pydantic import ValidationError
 
 from sentinel.correlate.settings import CorrelationSettings, load_correlation_file
+from sentinel.inventory.anomaly_config import AnomalyConfig, load_anomaly_file
 from sentinel.inventory.hostsfile import HostsFileError, apply_hosts_file, parse_hosts_ini, uses_hosts_file
 from sentinel.inventory.models import AppFile, Component
 from sentinel.inventory.shared import SharedFile, SharedItem
@@ -55,6 +56,8 @@ class Inventory:
     is_default_env: bool = True
     # Correlation tuning from correlation.yaml (defaults when the file is absent).
     correlation: CorrelationSettings = field(default_factory=CorrelationSettings)
+    # Anomaly detection settings from anomaly.yaml (defaults when the file is absent).
+    anomaly: AnomalyConfig = field(default_factory=AnomalyConfig)
 
 
 @dataclass
@@ -148,6 +151,16 @@ class InventoryStore:
         else:
             correlation = CorrelationSettings()
 
+        anomaly = self._current.anomaly
+        anom_path = self.directory / "anomaly.yaml"
+        if anom_path.exists():
+            try:
+                anomaly = load_anomaly_file(anom_path)
+            except ValueError as exc:
+                errors.append(FileError(file=str(anom_path), message=str(exc)))
+        else:
+            anomaly = AnomalyConfig()
+
         app_entries: list[tuple[Path, Path]] = [
             (d, path)
             for d in dirs
@@ -158,6 +171,7 @@ class InventoryStore:
             self._current = Inventory(
                 apps=self._current.apps, components=self._current.components, shared=shared_items,
                 host_os=self._current.host_os, host_ip=self._current.host_ip, correlation=correlation,
+                anomaly=anomaly,
             )
             from sentinel.api.cache import invalidate_view_cache
 
@@ -346,7 +360,7 @@ class InventoryStore:
                             host_ip.setdefault(h, self._current.host_ip[h])
         self._current = Inventory(
             apps=new_apps, components=new_components, shared=shared_items, host_os=host_os, host_ip=host_ip,
-            correlation=correlation,
+            correlation=correlation, anomaly=anomaly,
         )
         from sentinel.api.cache import invalidate_view_cache
 

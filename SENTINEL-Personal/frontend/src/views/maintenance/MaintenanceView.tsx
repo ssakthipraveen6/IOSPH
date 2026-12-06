@@ -22,7 +22,7 @@ function isActive(w: WindowRow): boolean {
 }
 
 /** Maintenance windows list with creation form and active-first ordering. */
-export function MaintenanceView() {
+export function MaintenanceView({ embedded = false }: { embedded?: boolean }) {
   const { data, error, loading, reload } = useApi<{ windows?: WindowRow[] }>("/api/maintenance");
   const [showForm, setShowForm] = useState(false);
   const [scopeTarget, setScopeTarget] = useState("");
@@ -56,21 +56,20 @@ export function MaintenanceView() {
 
   const windows = [...(data?.windows ?? [])].sort((a, b) => Number(isActive(b)) - Number(isActive(a)));
 
-  return (
-    <ViewFrame
-      title="Maintenance windows"
-      loading={loading && !data}
-      error={error ?? formError}
-      actions={
-        <button
-          type="button"
-          onClick={() => setShowForm((v) => !v)}
-          style={{ padding: "6px 12px", borderRadius: 4, border: "1px solid var(--line)", background: "var(--panel)", color: "var(--text)", cursor: "pointer" }}
-        >
-          New window
-        </button>
-      }
-    >
+  const body = (
+    <>
+      {embedded && (
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+          {formError && <span role="alert" style={{ color: "var(--crit)", fontSize: 13 }}>{formError}</span>}
+          <button
+            type="button"
+            onClick={() => setShowForm((v) => !v)}
+            style={{ marginLeft: "auto", padding: "6px 12px", borderRadius: 4, border: "1px solid var(--line)", background: "var(--panel)", color: "var(--text)", cursor: "pointer" }}
+          >
+            New window
+          </button>
+        </div>
+      )}
       {showForm && (
         <div style={{ background: "var(--panel)", border: "1px solid var(--line)", borderRadius: 8, padding: 12, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "end" }}>
           <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12 }}>
@@ -119,6 +118,27 @@ export function MaintenanceView() {
           />
         </div>
       )}
+    </>
+  );
+
+  if (embedded) return body;
+
+  return (
+    <ViewFrame
+      title="Maintenance windows"
+      loading={loading && !data}
+      error={error ?? formError}
+      actions={
+        <button
+          type="button"
+          onClick={() => setShowForm((v) => !v)}
+          style={{ padding: "6px 12px", borderRadius: 4, border: "1px solid var(--line)", background: "var(--panel)", color: "var(--text)", cursor: "pointer" }}
+        >
+          New window
+        </button>
+      }
+    >
+      {body}
     </ViewFrame>
   );
 }

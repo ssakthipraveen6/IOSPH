@@ -3,7 +3,7 @@ from fastapi.testclient import TestClient
 
 from sentinel.main import create_app
 
-PUBLIC_API_PREFIXES = ("/api/auth/", "/api/health", "/api/ping", "/api/demo/")
+PUBLIC_API_PREFIXES = ("/api/auth/", "/api/health", "/api/ping", "/api/chatops/callback")
 
 
 def test_all_non_public_api_routes_reject_unauthenticated_requests(tmp_path, monkeypatch):

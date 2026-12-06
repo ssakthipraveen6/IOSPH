@@ -28,6 +28,18 @@ class Alert:
     flapping: bool = False
 
 
+@dataclass(frozen=True)
+class DetectedItem:
+    """Alertable item emitted by anomaly / SLO-burn / log detectors."""
+
+    rule_id: str
+    component_id: str
+    severity: Literal["warning", "critical"]
+    value: float | None
+    message: str = ""
+    notify: tuple[str, ...] = ()
+
+
 class AlertRow(Base):
     """PostgreSQL storage for alert history."""
 
@@ -91,6 +103,7 @@ class AlertEngine:
         self._resolving_s = resolving_s
         self.switches = switches
         self._states: dict[tuple[str, str], _RuleState] = {}
+        self._detected_sources: dict[str, set[tuple[str, str]]] = {}
 
     def _rule_enabled(self, rule: AlertRule) -> bool:
         if self.switches is None:
@@ -212,16 +225,72 @@ class AlertEngine:
                 st.phase = "firing"
                 st.resolving_since = None
             else:
-                quiet_needed = 1800 if (st.alert and st.alert.flapping) else self._resolving_s
-                if st.resolving_since and (now - st.resolving_since).total_seconds() >= quiet_needed:
-                    if st.alert:
-                        st.alert.ended_at = now
-                        st.transitions.append(now)
-                        if not in_maint and not st.alert.flapping:
-                            self._send_fn(st.alert, rule.notify)
-                    st.phase = "ok"
-                    st.alert = None
-                    st.resolving_since = None
+                self._maybe_resolve(st, rule.notify, now, in_maint)
+
+    def _maybe_resolve(
+        self,
+        st: _RuleState,
+        notify: list[str],
+        now: datetime,
+        in_maint: bool,
+    ) -> bool:
+        quiet_needed = 1800 if (st.alert and st.alert.flapping) else self._resolving_s
+        if st.resolving_since is None:
+            st.phase = "resolving"
+            st.resolving_since = now
+        if (now - st.resolving_since).total_seconds() >= quiet_needed:
+            if st.alert:
+                st.alert.ended_at = now
+                st.transitions.append(now)
+                if not in_maint and not st.alert.flapping:
+                    self._send_fn(st.alert, notify)
+            st.phase = "ok"
+            st.alert = None
+            st.resolving_since = None
+            return True
+        return False
+
+    def sync_detected(self, source: str, items: list[DetectedItem], now: datetime) -> None:
+        """Open/refresh alerts for detected items and resolve those no longer active for ``source``."""
+        windows = self._windows_fn(now)
+        active_keys: set[tuple[str, str]] = set()
+        for item in items:
+            if self.switches is not None and not self.switches.is_on("component", item.component_id):
+                continue
+            key = (item.rule_id, item.component_id)
+            active_keys.add(key)
+            st = self._states.setdefault(key, _RuleState())
+            in_maint = is_in_maintenance(item.component_id, windows)
+            if st.phase in ("ok", "pending"):
+                synthetic = AlertRule(
+                    id=item.rule_id,
+                    name=item.rule_id,
+                    kind="threshold",
+                    query="",
+                    op=">",
+                    threshold=0.0,
+                    for_s=0,
+                    severity=item.severity,
+                    notify=list(item.notify),
+                )
+                self._fire(st, synthetic, item.component_id, now, item.value, in_maint)
+            elif st.alert is not None:
+                st.alert.last_value = item.value
+                st.alert.severity = item.severity
+                st.phase = "firing"
+                st.resolving_since = None
+
+        prev_keys = self._detected_sources.get(source, set())
+        still_tracked: set[tuple[str, str]] = set(active_keys)
+        for key in prev_keys - active_keys:
+            st = self._states.get(key)
+            if st is None or st.phase == "ok":
+                continue
+            _, comp_id = key
+            in_maint = is_in_maintenance(comp_id, windows)
+            if not self._maybe_resolve(st, [], now, in_maint):
+                still_tracked.add(key)
+        self._detected_sources[source] = still_tracked
 
     def _fire(
         self,

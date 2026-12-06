@@ -15,7 +15,7 @@ files in `C:\sentinel\inventory` (your Git checkout).
 
 1. Unpack `sentinel-<version>-win-offline.zip` and, as Administrator, run:
    ```powershell
-   .\deploy\windows\install.ps1
+   .\pre-req\01-windows-services\install.ps1
    ```
    The first run creates `C:\sentinel\config\sentinel.env` from the template and stops.
 2. Fill in every `FILL` in `sentinel.env`. Only names of CyberArk secrets go there, never values.
@@ -32,11 +32,11 @@ Layout: `C:\sentinel\{current,previous,bin,services,config,data,logs,inventory}`
 `install.ps1` registers the four parts as Windows services that start automatically at boot and
 restart after a failure. Control them together, as Administrator:
 ```powershell
-.\deploy\windows\sentinel.ps1 start     # VictoriaMetrics, gateway, API, worker, in that order
-.\deploy\windows\sentinel.ps1 stop      # the reverse order
-.\deploy\windows\sentinel.ps1 restart
-.\deploy\windows\sentinel.ps1 status    # each service plus the API health check
-.\deploy\windows\sentinel.ps1 logs      # last 40 lines of each error log
+.\pre-req\01-windows-services\sentinel.ps1 start     # VictoriaMetrics, gateway, API, worker, in that order
+.\pre-req\01-windows-services\sentinel.ps1 stop      # the reverse order
+.\pre-req\01-windows-services\sentinel.ps1 restart
+.\pre-req\01-windows-services\sentinel.ps1 status    # each service plus the API health check
+.\pre-req\01-windows-services\sentinel.ps1 logs      # last 40 lines of each error log
 ```
 
 Without services (a test VM or a laptop), one command starts every part in the foreground;
@@ -58,9 +58,9 @@ Check at any time: `sentinel setup-check` (add `--fetch` to also read each secre
 
 ## Upgrading and Rolling Back
 ```powershell
-.\deploy\windows\upgrade.ps1            # from the new bundle; keeps the running release as 'previous'
-.\deploy\windows\upgrade.ps1 -Rollback  # back to 'previous'
-.\deploy\windows\uninstall.ps1          # removes services and program files, keeps config/data/logs
+.\pre-req\01-windows-services\upgrade.ps1            # from the new bundle; keeps the running release as 'previous'
+.\pre-req\01-windows-services\upgrade.ps1 -Rollback  # back to 'previous'
+.\pre-req\01-windows-services\uninstall.ps1          # removes services and program files, keeps config/data/logs
 ```
 
 ## Gateway config follows the Features page
@@ -79,12 +79,12 @@ by the server team. Each change is in the audit trail (`gateway.config`) and in 
 ## ClickHouse log store (RHEL 9)
 
 On each of the three Linux VMs, as root:
-1. Copy `deploy/clickhouse/clickhouse.env.example` to `/etc/sentinel/clickhouse.env` and fill
+1. Copy `pre-req/03-clickhouse-rhel/clickhouse.env.example` to `/etc/sentinel/clickhouse.env` and fill
    in every `FILL`: `ROLE=keeper` on the coordinator VM, `ROLE=replica` with
    `REPLICA_NAME=ch1` / `ch2` on the two log VMs.
 2. Put the TLS files in `/etc/clickhouse-server/certs/` (keeper: `/etc/clickhouse-keeper/certs/`):
    `server.crt`, `server.key`, `ca.crt`, and the CyberArk client certificate in `/etc/sentinel/certs/`.
-3. Run `deploy/clickhouse/install-rhel.sh` on the keeper first, then on ch1 and ch2.
+3. Run `pre-req/03-clickhouse-rhel/install-rhel.sh` on the keeper first, then on ch1 and ch2.
 
 It installs the packages (internal dnf repo, or `RPM_DIR`), reads the `sentinel_ro` and
 `sentinel_rw` passwords from CyberArk and stores only their SHA-256 hashes, writes the

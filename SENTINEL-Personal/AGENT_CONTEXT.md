@@ -1,0 +1,108 @@
+# SENTINEL-Personal — Agent Context
+
+Load this file at the start of a session to understand the repository structure, configuration model, conventions, and verification commands for **SENTINEL-Personal**.
+
+---
+
+## 1. Architecture & Tech Stack
+- **Backend (`backend/sentinel/`):** Python 3.12+, FastAPI, SQLAlchemy + Alembic (SQLite for local/dev, PostgreSQL 16 in prod/CI), VictoriaMetrics (metrics), ClickHouse (logs/traces), APScheduler (background jobs), `httpx` (via `sentinel.net.make_client` with verified TLS), `openpyxl` (Excel dashboards).
+- **Frontend (`frontend/src/`):** React + TypeScript + Vite, React Router, `@tanstack/react-query` (`staleTime: 60_000`, `refetchOnWindowFocus: false`, `sessionStorage` persistence cleared on sign-out, throttled idle chunk & route prefetching in `src/shell/prefetch.ts`).
+- **Probe (`probe/`):** Stdlib-only host probe (`sentinel_probe`) with tests in `probe/tests/`.
+
+---
+
+## 2. Repository Layout (`SENTINEL-Personal/`)
+| Path | Purpose |
+| :--- | :--- |
+| `backend/` | FastAPI app (`sentinel/main.py`), API routers (`sentinel/api/`), auth, secrets, collectors, correlation, alerts, and `pytest` suite (`backend/tests/`). |
+| `frontend/` | React UI (`src/views/`, `src/shell/`, `src/shared/`, `src/auth/`), Vitest unit tests, and Playwright E2E (`frontend/e2e/`). |
+| `config/` | Runtime config (`sentinel.env`, `sentinel.env.example`), CyberArk mapping (`secrets.yaml`), local staging secrets (`secrets.local.env`, gitignored), log redaction (`redaction.yaml`), probe config (`probe.json`), Excel column filter (`excel-visible-columns.txt`). |
+| `inventory/` | Active turnkey inventory (`shared.yaml`, `apps/*.yaml`, `hosts/*.ini`, `technologies.yaml`, `action-templates.yaml`, `correlation.yaml`, `anomaly.yaml`). |
+| `inventory-example/` | Clean starter template for `inventory/`. |
+| `inventory-demo/` | Synthetic `stg_demo` inventory for `DEMO` workspace validation. |
+| `excel-dashboards/` | Per-app `<app>.xlsx` workbooks (`excel-dashboards-example/` & `excel-dashboards-demo/`). |
+| `deploy/` | Offline Windows bundle builder (`build-bundle.ps1`), `PORTS.md`, `versions.json`, `backup/`. |
+| `docs/` | `architecture.md`, `production-readiness-map.md`, `views-and-files-map.md`, `go-live-checklist.md`, `RUNBOOK.md`, `excel-dashboards.md`, `cleanup-plan.md`, `theme-backup/` (preserve). |
+| `versions/eol.yaml` | Canonical EOL & supported software version matrix. |
+| `Details.md` | Full file-by-file and symbol reference for `backend/sentinel/` and `frontend/src/`. |
+
+---
+
+## 3. Configuration, Secrets & Environments
+- **Environment Toggle (`PROD` / `STG` / `DEMO`):**
+  - Controlled by `SENTINEL_ENVIRONMENT`, `SENTINEL_ENVIRONMENTS`, and `SENTINEL_DEMO_ENV=true` (`stg_demo` synthetic workspace).
+  - Requests carry `X-Sentinel-Env` header; query keys in React Query include `env`.
+- **Secrets:**
+  - **Production (`SENTINEL_SECRET_PROVIDER=ccp`):** CyberArk CCP (`config/sentinel.env` + `config/secrets.yaml`). `SecretCache` (`backend/sentinel/secrets/__init__.py`) caches fetched secrets in memory for **600s (10 min)**.
+  - **Local / Staging (`SENTINEL_SECRET_PROVIDER=env`):** `EnvProvider` (`backend/sentinel/secrets/env.py`) reads `SENTINEL_SECRET_*` from process env or `config/secrets.local.env` (skipping `FILL-*` placeholders; strictly blocked when `environment == "prod"`).
+- **Excel Dashboards (`/excel-dashboards`):**
+  - Default **All Apps Stats** summary (`GET /api/excel-dashboards/stats`) + admin-only `.xlsx` upload (`POST /api/excel-dashboards/upload` via raw binary body + `?filename=`).
+  - Visible/allowed columns are filtered by `config/excel-visible-columns.txt` (`[default]` or `[<app_id>]`).
+
+---
+
+## 4. Auth, Roles & UI Conventions
+- **Roles (`backend/sentinel/auth/`):** `viewer`, `operator`, `manager`, `admin`.
+  - Default member lists in `config/sentinel.env` / `config.py`: `SENTINEL_ADMIN_USERS=["dev","admin"]`, `SENTINEL_VIEWER_USERS=["user"]`.
+  - `StagingFakeDirectory` (`SENTINEL_DIRECTORY=fake`, staging only) authenticates configured admins/viewers with `display_name=username`.
+  - Header (`src/shell/Header.tsx`) greets `Welcome, {user.username}`.
+- **Admin-Only Views:** `features`, `settings`, `inventory`, `collectors`, `alert-rules` have `minRole: "admin"` in `src/shell/nav.ts` and are guarded in `src/App.tsx`.
+- **Features & Switches (`/features`):**
+  - Supports toggling/pausing individual views, collectors, jobs, correlation rules, apps, components, node groups, checks, log rules, signals, and log patterns.
+  - Disabling/pausing requires a **mandatory reason**; tracks `by` & `at`; highlights all disabled views in a top banner.
+- **Navigation & Favorites:**
+  - Per-user Favorites (`src/shell/favorites.ts`, `src/views/favorites/FavoritesView.tsx`, sidebar `☆`/`★` + top `FAVORITES` section) stored in `localStorage` under `sentinel.favorites.<username>`.
+  - `Maintenance windows` is a tab inside `/changes?tab=maintenance` (`/maintenance` redirects).
+  - `Per-app posture` (compliance) is a tab inside `/security?tab=posture` (`/compliance` redirects).
+
+---
+
+## 5. Verification & Dev Commands (Windows PowerShell)
+
+### Start Local Dev Servers
+- **Backend API (`127.0.0.1:8000`):**
+  ```powershell
+  Set-Location "backend"
+  $env:SENTINEL_ENVIRONMENT="staging"; $env:SENTINEL_ENVIRONMENTS='["prod","staging"]'
+  $env:SENTINEL_DIRECTORY="fake"; $env:SENTINEL_SECRET_PROVIDER="env"
+  $env:SENTINEL_INVENTORY_DIR="../inventory"; $env:SENTINEL_DEMO_ENV="true"
+  $env:SENTINEL_DEMO_INVENTORY_DIR="../inventory-demo"
+  $env:SENTINEL_EXCEL_DASHBOARDS_DIR="../excel-dashboards"; $env:SENTINEL_UI_MAX_PHASE="3"
+  $env:SENTINEL_API_METRICS_PUSH="false"; $env:SENTINEL_DATABASE_URL="sqlite:///./sentinel_dev.db"
+  .\.venv\Scripts\python.exe -m uvicorn sentinel.main:create_app --factory --host 127.0.0.1 --port 8000
+  ```
+- **Frontend (`http://localhost:5173`):**
+  ```powershell
+  Set-Location "frontend"
+  npm run dev -- --port 5173
+  ```
+
+### Test & Build Suites
+- **Backend `pytest` (cache kept in `backend/.venv/.pytest_cache`):**
+  ```powershell
+  Set-Location "backend"
+  .\.venv\Scripts\python.exe -m pytest -q
+  ```
+- **Probe `pytest`:**
+  ```powershell
+  backend\.venv\Scripts\python.exe -m pytest -q probe/tests
+  ```
+- **Frontend checks:**
+  ```powershell
+  Set-Location "frontend"
+  npx tsc -b; npx vitest run; npm run lint; npm run build
+  ```
+- **Playwright E2E (isolated ports & DB):**
+  ```powershell
+  Set-Location "frontend"
+  $env:PW_API_PORT="8011"; $env:PW_UI_PORT="5179"
+  npx playwright test --project=default --workers=1
+  ```
+
+---
+
+## 6. Guardrails & Gotchas
+1. **TLS Enforcement:** Never instantiate bare `httpx.Client(` in `backend/sentinel/` — always use `sentinel.net.make_client(...)` (`tests/test_no_insecure_tls.py` enforces this).
+2. **Multipart Form Uploads:** `python-multipart` is not in `pyproject.toml`; use raw `await request.body()` + query parameters for binary uploads (see `POST /api/excel-dashboards/upload`).
+3. **Hygiene:** Never commit `config/secrets.local.env`, `*.db`, or `dist-bundle/`. Preserve `docs/theme-backup/`.
+4. **Readiness Contract:** Any new menu view ID added to `frontend/src/shell/nav.ts` must either map to a source in `frontend/src/shared/readiness.ts` or be listed in `no_data_views` in `backend/tests/readiness/test_readiness.py`.

@@ -7,5 +7,7 @@ __pycache__/
 frontend/dist/
 node_modules/
 .env
+config/secrets.local.env
+dist-bundle/
 
 frontend/test-results/

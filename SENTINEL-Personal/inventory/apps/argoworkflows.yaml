@@ -1,0 +1,45 @@
+schema: 2
+app: argoworkflows
+name: Argo Workflows
+owner_group: platform
+snow_ci: CI-ARGOWORKFLOWS
+category: ci_cd
+tier: tier2
+regions: [emea]
+enabled: true
+shared: [ci-build, corp-sso, avi-emea]
+components:
+  - id: url
+    kind: url
+    name: Argo Workflows Server
+    owner_group: platform
+    region: emea
+    hosts: ["https://argoworkflows.example.internal"]
+    secret: argoworkflows-token
+    depends_on: ["argoworkflows/vip", "shared/ci-build"]
+  - id: vip
+    kind: avi_vs
+    name: Argo Workflows Avi VIP
+    owner_group: network-edge
+    snow_ci: CI-ARGOWORKFLOWS-VIP
+    region: emea
+    hosts: ["FILL-argoworkflows-vs"]   # the Avi virtual service name
+    secret: avi-readonly
+    depends_on: ["shared/avi-emea"]
+  - id: stg-url
+    kind: url
+    name: Argo Workflows (staging)
+    owner_group: platform
+    snow_ci: CI-ARGOWORKFLOWS-STG
+    region: emea
+    env: staging
+    hosts: ["https://argoworkflows-stg.example.internal"]
+node_groups:
+  - id: controllers
+    name: Workflow Controllers
+    role: controller
+    os: linux
+    region: emea
+    expected_count: 0
+    discovery: k8s             # FILL: set expected_count to the replica count
+    owner_group: platform

@@ -23,7 +23,7 @@ class _FakeMetrics:
         self.now = now
 
     def instant(self, query: str) -> list[Sample]:
-        if "system_cpu_time_seconds_total" in query:
+        if "timestamp(" in query:  # last-seen query over the host metrics
             return [
                 Sample(labels={"host_name": "h-reporting"}, value=float((self.now - timedelta(minutes=1)).timestamp()), at=self.now - timedelta(minutes=1), name="ts"),
                 Sample(labels={"host_name": "h-silent"}, value=float((self.now - timedelta(minutes=15)).timestamp()), at=self.now - timedelta(minutes=15), name="ts"),

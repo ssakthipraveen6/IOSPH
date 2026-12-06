@@ -86,3 +86,24 @@ describe("AlertsView", () => {
     expect(screen.getByRole("link", { name: /Response time degradation/ })).toHaveAttribute("href", feed.items[0].url);
   });
 });
+
+describe("AlertsView ?id= focus", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("shows only the linked alert, or says it has cleared", async () => {
+    vi.stubGlobal("fetch", mockFetch("viewer", { value: null }));
+    const { unmount } = render(
+      <MemoryRouter initialEntries={["/alerts?id=a1"]}>
+        <AlertsView />
+      </MemoryRouter>
+    );
+    await waitFor(() => expect(screen.getByTestId("alert-focus")).toHaveTextContent("Showing alert a1"));
+    unmount();
+    render(
+      <MemoryRouter initialEntries={["/alerts?id=gone-1"]}>
+        <AlertsView />
+      </MemoryRouter>
+    );
+    await waitFor(() => expect(screen.getByTestId("alert-focus")).toHaveTextContent("no longer in the inbox"));
+  });
+});

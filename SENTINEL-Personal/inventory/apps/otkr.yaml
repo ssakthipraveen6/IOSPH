@@ -1,0 +1,45 @@
+schema: 2
+app: otkr
+name: OTKR Service
+owner_group: platform
+snow_ci: CI-OTKR
+category: internal
+tier: tier2
+regions: [emea]
+pack: internal_service
+enabled: true
+shared: [cd-build, corp-sso, avi-emea]
+components:
+  - id: url
+    kind: url
+    name: OTKR API
+    owner_group: platform
+    region: emea
+    hosts: ["https://otkr.example.internal"]
+    depends_on: ["otkr/vip", "shared/cd-build"]
+  - id: vip
+    kind: avi_vs
+    name: OTKR Service Avi VIP
+    owner_group: network-edge
+    snow_ci: CI-OTKR-VIP
+    region: emea
+    hosts: ["FILL-otkr-vs"]   # the Avi virtual service name
+    secret: avi-readonly
+    depends_on: ["shared/avi-emea"]
+  - id: stg-url
+    kind: url
+    name: OTKR Service (staging)
+    owner_group: platform
+    snow_ci: CI-OTKR-STG
+    region: emea
+    env: staging
+    hosts: ["https://otkr-stg.example.internal"]
+node_groups:
+  - id: pods
+    name: OTKR Pods
+    role: app_node
+    os: linux
+    region: emea
+    expected_count: 0
+    discovery: k8s             # FILL: set expected_count to the replica count
+    owner_group: platform

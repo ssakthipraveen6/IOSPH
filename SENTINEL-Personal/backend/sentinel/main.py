@@ -12,6 +12,7 @@ from starlette.middleware.gzip import GZipMiddleware
 from sentinel.ai.client import AiClient
 from sentinel.api.actions import router as actions_router
 from sentinel.api.alerts import router as alerts_router
+from sentinel.api.anomalies import router as anomalies_router
 from sentinel.api.approvals import router as approvals_router
 from sentinel.api.apps import router as apps_router
 from sentinel.api.ask import router as ask_router
@@ -20,17 +21,18 @@ from sentinel.api.auth import router as auth_router
 from sentinel.api.avi_nas import router as avi_nas_router
 from sentinel.api.capacity import router as capacity_router
 from sentinel.api.changes import router as changes_router
+from sentinel.api.chatops import router as chatops_router
 from sentinel.api.checks import router as checks_router
 from sentinel.api.dashboards import router as dashboards_router
 from sentinel.api.excel_dash import router as excel_dash_router
 from sentinel.api.databases import router as databases_router
-from sentinel.api.demo import router as demo_router
-from sentinel.api.estate import router as estate_router
+from sentinel.api.estate import entity_router as entity_router, router as estate_router
 from sentinel.api.explain import router as explain_router
 from sentinel.api.fleet import router as fleet_router
 from sentinel.api.health import router as health_router
 from sentinel.api.history import router as history_router
 from sentinel.api.hosts import router as hosts_router
+from sentinel.api.infra import router as infra_router
 from sentinel.api.inbox import router as inbox_router
 from sentinel.api.ingest import router as ingest_router
 from sentinel.api.inventory import router as inventory_router
@@ -55,6 +57,7 @@ from sentinel.api.risks import router as risks_router
 from sentinel.api.traces import services_router, traces_router
 from sentinel.api.reports import router as reports_router
 from sentinel.api.security import router as security_router
+from sentinel.api.scorecard import router as scorecard_router
 from sentinel.api.settings import router as settings_router
 from sentinel.api.slos import router as slos_router
 from sentinel.api.status_page import router as status_router
@@ -111,7 +114,10 @@ def _resolve_directory(settings: Settings, directory: Directory | None) -> Direc
     if settings.directory == "fake":
         if settings.environment != "staging":
             raise RuntimeError("Fake directory is only allowed when SENTINEL_ENVIRONMENT=staging")
-        return StagingFakeDirectory()
+        return StagingFakeDirectory(
+            admin_users=settings.admin_users,
+            viewer_users=settings.viewer_users,
+        )
     return LdapDirectory(settings)
 
 
@@ -202,6 +208,7 @@ def create_app(
         except Exception:
             pass
 
+    custom_metrics = metrics is not None
     if metrics is None:
         from sentinel.stores.metrics import victoria_auth
 
@@ -214,7 +221,12 @@ def create_app(
         )
     from sentinel.demo.guard import EnvGuardedMetrics
 
-    app.state.metrics = EnvGuardedMetrics(metrics)
+    demo_metrics = None
+    if resolved.demo_env and not custom_metrics:
+        from sentinel.demo.metrics import DemoMetricsClient
+
+        demo_metrics = DemoMetricsClient(resolved.demo_inventory_dir)
+    app.state.metrics = EnvGuardedMetrics(metrics, demo_metrics=demo_metrics)
     real_log_store = log_store or ClickHouseLogStore(
         resolved.clickhouse_nodes or [resolved.clickhouse_url],
         username=resolved.clickhouse_read_user,
@@ -265,8 +277,11 @@ def create_app(
 
     @app.get("/api/bootstrap")
     def bootstrap(request: Request, user: SessionUser = Depends(get_current_user)) -> dict:
+        from datetime import datetime, timezone
+        from sqlalchemy import or_, select
         from sentinel.api.auth import _user_dict
         from sentinel.api.switches import get_ui_config
+        from sentinel.maintenance import MaintenanceWindowRow
 
         ui_cfg = get_ui_config(request)
         live_envs = allowed_environments(resolved)
@@ -276,12 +291,39 @@ def create_app(
             envs = live_envs
         user_payload = _user_dict(user)
         user_payload["environments"] = envs
+
+        active_maintenance: list[dict] = []
+        maintenance_notice: str | None = getattr(resolved, "maintenance_notice", None)
+        now = datetime.now(timezone.utc)
+        try:
+            with request.app.state.session_factory() as session:
+                stmt = (
+                    select(MaintenanceWindowRow)
+                    .where(
+                        MaintenanceWindowRow.start <= now,
+                        or_(MaintenanceWindowRow.end.is_(None), MaintenanceWindowRow.end >= now),
+                    )
+                    .order_by(MaintenanceWindowRow.start.desc())
+                    .limit(5)
+                )
+                for w in session.scalars(stmt).all():
+                    active_maintenance.append({
+                        "id": w.id,
+                        "reason": w.reason,
+                        "scope": w.scope,
+                        "end": w.end.isoformat().replace("+00:00", "Z") if w.end else None,
+                    })
+        except Exception:
+            pass
+
         return {
             "user": user_payload,
             "environments": envs,
             "ui_max_phase": resolved.ui_max_phase,
             "views_off": ui_cfg["views_off"],
             "views_off_detail": ui_cfg["views_off_detail"],
+            "active_maintenance": active_maintenance,
+            "maintenance_notice": maintenance_notice,
         }
 
     app.include_router(auth_router)
@@ -291,15 +333,18 @@ def create_app(
     app.include_router(topology_router)
     app.include_router(apps_router)
     app.include_router(hosts_router)
+    app.include_router(infra_router)
     app.include_router(databases_router)
     app.include_router(checks_router)
     app.include_router(logs_router)
     app.include_router(alerts_router)
+    app.include_router(anomalies_router)
     app.include_router(maintenance_router)
     app.include_router(platform_router)
     app.include_router(inventory_view_router)
     app.include_router(settings_router)
     app.include_router(changes_router)
+    app.include_router(chatops_router)
     app.include_router(approvals_router)
     app.include_router(problems_router)
     app.include_router(correlation_router)
@@ -329,11 +374,12 @@ def create_app(
     app.include_router(status_router)
     app.include_router(switches_router)
     app.include_router(estate_router)
+    app.include_router(entity_router)
     app.include_router(fleet_router)
     app.include_router(ingest_router)
     app.include_router(security_router)
+    app.include_router(scorecard_router)
     app.include_router(jenkins_ops_router)
-    app.include_router(demo_router)
     app.include_router(probes_router)
     app.include_router(search_router)
     api_metrics = ApiMetricsCollector()
