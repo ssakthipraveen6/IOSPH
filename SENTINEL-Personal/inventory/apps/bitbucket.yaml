@@ -101,3 +101,7 @@ log_rules:
   - source: avi
     min_level: WARN
     sample_percent: 25
+  # Uncomment and adjust to tail the Bitbucket server log directly from hosts:
+  # - source: /var/atlassian/application-data/bitbucket/log/atlassian-bitbucket.log
+  #   min_level: WARN
+  #   multiline_start: '^\d{4}-\d{2}-\d{2}'

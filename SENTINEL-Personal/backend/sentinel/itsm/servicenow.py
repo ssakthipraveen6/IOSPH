@@ -1,9 +1,30 @@
 from collections.abc import Callable
 from datetime import datetime
+import re
 import time
 import httpx
 
 from sentinel.itsm.models import Change, Incident, IncidentDraft, RequestItem, parse_snow_dt
+
+_SYS_ID_RE = re.compile(r"^[0-9a-f]{32}$", re.IGNORECASE)
+_CI_CACHE_TTL_S = 3600.0
+
+
+def is_sys_id(value: str) -> bool:
+    """True when ``value`` is a 32-character hex ServiceNow sys_id."""
+    return bool(_SYS_ID_RE.fullmatch(value.strip()))
+
+
+def _ci_clause(ci_values: list[str]) -> str:
+    """Build an encoded query matching both sys_ids (cmdb_ciIN...) and names (cmdb_ci.nameIN...)."""
+    sys_ids = [v for v in ci_values if is_sys_id(v)]
+    names = [v for v in ci_values if not is_sys_id(v)]
+    parts: list[str] = []
+    if sys_ids:
+        parts.append(f"cmdb_ciIN{','.join(sys_ids)}")
+    if names:
+        parts.append(f"cmdb_ci.nameIN{','.join(names)}")
+    return "^NQ".join(parts)
 
 
 class ItsmUnavailable(RuntimeError):
@@ -26,6 +47,7 @@ class ServiceNow:
 
         self._http = http or make_client(auth=(user, password), timeout=15.0)
         self._sleep = sleep_fn or time.sleep
+        self._ci_cache: dict[str, tuple[str, float]] = {}
 
     def _request(self, method: str, path: str, **kwargs) -> dict:
         backoffs = (2, 4, 8)
@@ -44,22 +66,21 @@ class ServiceNow:
                 self._sleep(backoffs[attempt])
         raise ItsmUnavailable(str(last_err))
 
-    def _paged(self, table: str, query: str) -> list[dict]:
+    def _paged(self, table: str, query: str, fields: str | None = None) -> list[dict]:
         items: list[dict] = []
         offset = 0
         limit = 100
         while True:
-            data = self._request(
-                "GET",
-                f"/api/now/table/{table}",
-                params={
-                    "sysparm_query": query,
-                    "sysparm_limit": str(limit),
-                    "sysparm_offset": str(offset),
-                    # Reference fields (cmdb_ci) come back as the plain sys_id, not {link, value}.
-                    "sysparm_exclude_reference_link": "true",
-                },
-            )
+            params = {
+                "sysparm_query": query,
+                "sysparm_limit": str(limit),
+                "sysparm_offset": str(offset),
+                # Reference fields (cmdb_ci) come back as the plain sys_id, not {link, value}.
+                "sysparm_exclude_reference_link": "true",
+            }
+            if fields:
+                params["sysparm_fields"] = fields
+            data = self._request("GET", f"/api/now/table/{table}", params=params)
             page = data.get("result", [])
             items.extend(page)
             if len(page) < limit:
@@ -67,12 +88,40 @@ class ServiceNow:
             offset += limit
         return items
 
+    def _resolve_ci_sys_id(self, name: str) -> str:
+        """Resolve a CI name to its sys_id (cached for 1 hour); falls back to ``name`` if not found."""
+        if not name or is_sys_id(name):
+            return name
+        now = time.monotonic()
+        cached = self._ci_cache.get(name)
+        if cached and (now - cached[1]) < _CI_CACHE_TTL_S:
+            return cached[0]
+        rows = self._request(
+            "GET",
+            "/api/now/table/cmdb_ci",
+            params={"sysparm_query": f"name={name}", "sysparm_fields": "sys_id", "sysparm_limit": "1"},
+        ).get("result", [])
+        sys_id = str(rows[0].get("sys_id") or "") if rows else ""
+        if sys_id:
+            self._ci_cache[name] = (sys_id, now)
+            return sys_id
+        return name
+
     def changes(self, ci_ids: list[str], start: datetime, end: datetime) -> list[Change]:
-        q = f"cmdb_ciIN{','.join(ci_ids)}" if ci_ids else ""
+        ci_q = _ci_clause(ci_ids)
+        since = f"sys_updated_on>={_snow_date(start)}"
+        if ci_q and "^NQ" in ci_q:
+            q = "^NQ".join(f"{part}^{since}" for part in ci_q.split("^NQ"))
+        elif ci_q:
+            q = f"{ci_q}^{since}"
+        else:
+            q = since
+        requested = set(ci_ids)
+        fields = "number,cmdb_ci,cmdb_ci.name,short_description,state,start_date,end_date,work_start,work_end,closed_at"
         return [
             Change(
                 number=r["number"],
-                ci=_ref(r.get("cmdb_ci")),
+                ci=_row_ci(r, requested),
                 short_description=str(r.get("short_description", "")),
                 state=str(r.get("state", "")),
                 planned_start=parse_snow_dt(r.get("start_date")),
@@ -81,41 +130,51 @@ class ServiceNow:
                 actual_end=parse_snow_dt(r.get("work_end")),
                 closed_at=parse_snow_dt(r.get("closed_at")),
             )
-            for r in self._paged("change_request", q)
+            for r in self._paged("change_request", q, fields=fields)
         ]
 
     def incidents(self, ci_ids: list[str], start: datetime, end: datetime) -> list[Incident]:
         """Incidents on these CIs opened between start and end (UTC; the integration user's
         time zone in ServiceNow must be UTC for the window to line up)."""
-        parts = [f"cmdb_ciIN{','.join(ci_ids)}"] if ci_ids else []
-        parts.append(f"opened_atBETWEEN{_snow_date(start)}@{_snow_date(end)}")
-        q = "^".join(parts)
+        ci_q = _ci_clause(ci_ids)
+        window = f"opened_atBETWEEN{_snow_date(start)}@{_snow_date(end)}"
+        if ci_q and "^NQ" in ci_q:
+            q = "^NQ".join(f"{part}^{window}" for part in ci_q.split("^NQ"))
+        elif ci_q:
+            q = f"{ci_q}^{window}"
+        else:
+            q = window
+        requested = set(ci_ids)
+        fields = "number,sys_id,state,cmdb_ci,cmdb_ci.name,short_description,opened_at"
         return [
             Incident(
                 number=r["number"],
                 sys_id=str(r.get("sys_id", "")),
                 state=str(r.get("state", "")),
-                ci=_ref(r.get("cmdb_ci")),
+                ci=_row_ci(r, requested),
                 short_description=str(r.get("short_description", "")),
                 opened_at=parse_snow_dt(r.get("opened_at")),
             )
-            for r in self._paged("incident", q)
+            for r in self._paged("incident", q, fields=fields)
         ]
 
     def requests(self, ci_ids: list[str], start: datetime, end: datetime) -> list[RequestItem]:
-        q = f"cmdb_ciIN{','.join(ci_ids)}" if ci_ids else ""
+        q = _ci_clause(ci_ids)
+        requested = set(ci_ids)
+        fields = "number,cmdb_ci,cmdb_ci.name,short_description,state"
         return [
             RequestItem(
                 number=r["number"],
-                ci=_ref(r.get("cmdb_ci")),
+                ci=_row_ci(r, requested),
                 short_description=str(r.get("short_description", "")),
                 state=str(r.get("state", "")),
             )
-            for r in self._paged("sc_req_item", q)
+            for r in self._paged("sc_req_item", q, fields=fields)
         ]
 
     def open_incident_for(self, ci_id: str) -> Incident | None:
-        rows = self._paged("incident", f"cmdb_ci={ci_id}^active=true")
+        ci_expr = f"cmdb_ci={ci_id}" if is_sys_id(ci_id) else f"cmdb_ci.name={ci_id}"
+        rows = self._paged("incident", f"{ci_expr}^active=true", fields="number,sys_id,state,cmdb_ci,cmdb_ci.name")
         if not rows:
             return None
         r = rows[0]
@@ -145,6 +204,7 @@ class ServiceNow:
                     short_description=draft.short_description,
                 )
 
+        cmdb_ci = self._resolve_ci_sys_id(draft.cmdb_ci)
         data = self._request(
             "POST",
             "/api/now/table/incident",
@@ -152,7 +212,7 @@ class ServiceNow:
                 "short_description": draft.short_description,
                 "description": draft.description,
                 "assignment_group": draft.assignment_group,
-                "cmdb_ci": draft.cmdb_ci,
+                "cmdb_ci": cmdb_ci,
                 "priority": str(draft.priority),
                 "correlation_id": draft.correlation_id,
             },
@@ -199,3 +259,16 @@ def _ref(val) -> str:
     if isinstance(val, dict):
         return str(val.get("value") or val.get("display_value") or "")
     return str(val or "")
+
+
+def _row_ci(row: dict, requested: set[str]) -> str:
+    """Return the CI identifier in the form the inventory uses (name when known, else sys_id)."""
+    name = str(row.get("cmdb_ci.name") or "").strip()
+    if name and name in requested:
+        return name
+    raw = row.get("cmdb_ci")
+    if isinstance(raw, dict):
+        disp = str(raw.get("display_value") or "").strip()
+        if disp and disp in requested:
+            return disp
+    return _ref(raw) or name

@@ -110,7 +110,7 @@ def test_ingest_endpoint(tmp_path, monkeypatch):
     from tests.correlate.test_dependency_map import _FakeDir
 
     monkeypatch.setenv("SENTINEL_INGEST_TOKEN", "tok")
-    settings = Settings(environment="staging", inventory_dir=ROOT / "inventory-demo", database_url=f"sqlite:///{tmp_path / 'c.db'}",
+    settings = Settings(environment="staging", inventory_dir=ROOT / "fixtures/inventory-demo", database_url=f"sqlite:///{tmp_path / 'c.db'}",
                         ingest_tokens=["SENTINEL_INGEST_TOKEN"], ui_dist_dir=tmp_path / "x", api_metrics_push=False, _env_file=None)
     app = create_app(settings, directory=_FakeDir())
     c = TestClient(app)

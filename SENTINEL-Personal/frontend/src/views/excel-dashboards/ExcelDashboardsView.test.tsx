@@ -145,7 +145,7 @@ describe("ExcelDashboardsView", () => {
       </MemoryRouter>
     );
 
-    expect(await screen.findByText(/docs\/excel-dashboards\.md/)).toBeInTheDocument();
+    expect(await screen.findByText(/docs\/guides\/excel-dashboards\.md/)).toBeInTheDocument();
   });
 
   it("picks the component by type", async () => {

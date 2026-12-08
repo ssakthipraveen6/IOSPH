@@ -29,7 +29,7 @@ def test_seed_and_purge_are_clean_and_idempotent(tmp_path):
     s = Settings(
         environment="staging",
         demo_env=True,
-        demo_inventory_dir=ROOT / "inventory-demo",
+        demo_inventory_dir=ROOT / "fixtures/inventory-demo",
         database_url=f"sqlite:///{tmp_path / 'demo.db'}",
         _env_file=None,
     )
@@ -56,7 +56,7 @@ def test_seed_and_purge_are_clean_and_idempotent(tmp_path):
 
 
 def test_demo_actions_and_itsm_are_blocked():
-    inv = InventoryStore(ROOT / "inventory-demo", default_env="stg_demo").reload().inventory
+    inv = InventoryStore(ROOT / "fixtures/inventory-demo", default_env="stg_demo").reload().inventory
     runner = ActionRunner(inv, executors={"jenkins": lambda *a, **kw: None})
     req = Request(
         id="demo-req-x",

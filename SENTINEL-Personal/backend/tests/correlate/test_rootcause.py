@@ -24,7 +24,7 @@ class _FakeDir:
 
 
 def test_rootcause_ranks_earliest_downstream_first():
-    inv = InventoryStore(ROOT / "inventory-demo", default_env="stg_demo").reload().inventory
+    inv = InventoryStore(ROOT / "fixtures/inventory-demo", default_env="stg_demo").reload().inventory
     dep = build_dependency_map(inv)
     now = datetime(2026, 12, 5, 12, 0, tzinfo=timezone.utc)
 
@@ -68,8 +68,8 @@ def test_anomalies_api_explain_verdict_tuning_and_change_impact(tmp_path):
     settings = Settings(
         environment="staging",
         demo_env=True,
-        inventory_dir=ROOT / "inventory-example",
-        demo_inventory_dir=ROOT / "inventory-demo",
+        inventory_dir=ROOT / "fixtures/inventory-example",
+        demo_inventory_dir=ROOT / "fixtures/inventory-demo",
         database_url=f"sqlite:///{db_path}",
         ui_dist_dir=tmp_path / "no-ui",
         api_metrics_push=False,

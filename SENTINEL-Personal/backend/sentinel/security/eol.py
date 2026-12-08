@@ -9,7 +9,7 @@ import yaml
 
 
 def load_eol_map(path: Path | None = None) -> dict[str, dict[str, str]]:
-    target = path or (Path(__file__).resolve().parents[3] / "versions" / "eol.yaml")
+    target = path or (Path(__file__).resolve().parents[3] / "inventory" / "versions" / "eol.yaml")
     if not target.is_file():
         return {}
     return yaml.safe_load(target.read_text(encoding="utf-8")) or {}

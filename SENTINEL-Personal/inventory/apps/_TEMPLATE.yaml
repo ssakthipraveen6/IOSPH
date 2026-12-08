@@ -6,7 +6,7 @@ schema: 2
 app: my-app
 name: My Application
 owner_group: devops
-snow_ci: CI-MYAPP
+snow_ci: CI-MYAPP          # CI name as shown in ServiceNow (or its 32-hex sys_id)
 category: ci_cd          # scm | ci_cd | artifact_repository | security_scanner | quality | deploy | testing | internal
 tier: tier1
 regions: [emea, apac, amer]
@@ -80,6 +80,10 @@ fix_actions: []
 
 # --- 6. Log rules ---
 log_rules: []
+  # Any source starting with `/` or a Windows drive letter (`C:\...`) reads that log file:
+  # - source: /var/atlassian/application-data/bitbucket/log/atlassian-bitbucket.log
+  #   min_level: WARN
+  #   multiline_start: '^\d{4}-\d{2}-\d{2}'
   # - source: avi
   #   min_level: WARN
   #   sample_percent: 20

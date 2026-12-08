@@ -119,4 +119,28 @@ describe("Dashboards", () => {
       expect(body.panels[1]).toEqual({ title: "Latency", queries: ["http_ms"], kind: "line", unit: "" });
     });
   });
+
+  it("shows 409 conflict message when creating a duplicate dashboard title", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/api/dashboards") && init?.method === "POST") {
+        return new Response(JSON.stringify({ detail: "A dashboard with this title already exists" }), { status: 409 });
+      }
+      if (url.endsWith("/api/dashboards")) {
+        return new Response(JSON.stringify({ dashboards: [{ id: "d1", title: "Ops Overview", owner: "alice", shared: false, panels: [] }] }), { status: 200 });
+      }
+      return new Response("{}", { status: 404 });
+    });
+
+    render(
+      <MemoryRouter>
+        <DashboardsView />
+      </MemoryRouter>
+    );
+    expect(await screen.findByRole("link", { name: "Ops Overview" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "New dashboard" }));
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Ops Overview" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    expect(await screen.findByText(/A dashboard with this title already exists/i)).toBeInTheDocument();
+  });
 });

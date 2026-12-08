@@ -18,7 +18,7 @@ STG = {"X-Sentinel-Env": "staging"}
 
 
 EXAMPLE_APPS = {
-    p.stem for p in (Path(__file__).parents[3] / "inventory-example" / "apps").glob("*.yaml") if not p.name.startswith("_")
+    p.stem for p in (Path(__file__).parents[3] / "fixtures/inventory-example" / "apps").glob("*.yaml") if not p.name.startswith("_")
 }
 
 
@@ -148,7 +148,7 @@ def test_series_filter_covers_hosts_apps_and_unknown_data():
     from sentinel.inventory.loader import InventoryStore
     from pathlib import Path
 
-    store = InventoryStore(Path(__file__).parents[3] / "inventory-example", default_env="prod")
+    store = InventoryStore(Path(__file__).parents[3] / "fixtures/inventory-example", default_env="prod")
     store.reload()
     stg = Scope.of(filter_inventory(store.everything, "staging", "prod"))
     prod = Scope.of(filter_inventory(store.everything, "prod", "prod"))

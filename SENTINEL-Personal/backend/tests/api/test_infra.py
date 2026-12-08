@@ -44,7 +44,7 @@ def test_infra_overview_returns_os_and_subsystem_summaries(tmp_path):
             now = datetime.now(timezone.utc)
             return [Series(labels={"host": "lin-01"}, points=[(now, 42.5)])]
 
-    inv_dir = Path(__file__).resolve().parents[3] / "inventory-example"
+    inv_dir = Path(__file__).resolve().parents[3] / "fixtures/inventory-example"
 
     settings = Settings(
         environment="staging",

@@ -323,14 +323,24 @@ def get_host(
                         )
 
     safe_host = host.replace("\\", "").replace('"', "")
-    cpu_per_core: list[dict] = []
+    cpu_per_core: list[dict] | None = []
+    cpu_pct: float | None = None
     memory: dict = {}
     disks: list[dict] = []
     network: dict = {}
     try:
         hsel = f'host_name="{safe_host}"'
         cores = cpu_busy_by_host_and_core(metrics.instant(CPU_UTIL.replace("}", f",{hsel}}}"))).get(host, {})
-        cpu_per_core = [{"cpu": c, "core": c, "pct": v} for c, v in sorted(cores.items(), key=lambda kv: (len(kv[0]), kv[0]))]
+        if list(cores.keys()) == ["all"]:
+            cpu_per_core = None
+            overall = metrics.instant(f'max(cpu_used_pct{{{hsel}}})')
+            cpu_pct = round(float(overall[0].value), 1) if overall else cores["all"]
+        else:
+            cpu_per_core = [
+                {"cpu": c, "core": c, "pct": v}
+                for c, v in sorted(cores.items(), key=lambda kv: (len(kv[0]), kv[0]))
+            ]
+            cpu_pct = round(sum(cores.values()) / len(cores), 1) if cores else None
         used = mem_used_by_host(metrics.instant(MEM_UTIL.replace("}", f",{hsel}}}"))).get(host)
         if used is not None:
             memory = {"used_pct": used}
@@ -376,6 +386,7 @@ def get_host(
     return {
         "host": host,
         "os": store.current.host_os.get(host),
+        "cpu_pct": cpu_pct,
         "cpu_per_core": cpu_per_core,
         "memory": memory,
         "disks": disks,

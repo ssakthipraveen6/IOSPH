@@ -28,7 +28,7 @@ def test_agent_config_reads_technologies_yaml(tmp_path: Path) -> None:
 
 
 def test_action_templates_expand_and_refuse_unsafe() -> None:
-    tpl_path = Path(__file__).resolve().parents[2] / "inventory-example" / "action-templates.yaml"
+    tpl_path = Path(__file__).resolve().parents[2] / "fixtures/inventory-example" / "action-templates.yaml"
     templates = load_action_templates(tpl_path)
     if templates:
         first_id = next(iter(templates))

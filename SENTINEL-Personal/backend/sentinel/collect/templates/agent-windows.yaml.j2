@@ -43,10 +43,12 @@ receivers:
         instances: ["*"]
         counters:
           - name: "% Processor Time"
-{% for path in file_paths %}
+{% for item in file_paths %}
   filelog/custom_{{ loop.index }}:
     include:
-      - {{ path }}
+      - {{ item.path }}
+    multiline:
+      line_start_pattern: '{{ item.multiline_start }}'
     operators:
       - type: regex_parser
         regex: '(?P<sev>TRACE|DEBUG|INFO|WARN|WARNING|ERROR|SEVERE|FATAL|CRITICAL)'
@@ -124,12 +126,16 @@ connectors:
   failover/metrics:
     priority_levels:
       - [metrics/vip]
+{% if ingest_fallbacks %}
       - [{% for fb in ingest_fallbacks %}metrics/vm{{ loop.index }}{% if not loop.last %}, {% endif %}{% endfor %}]
+{% endif %}
     retry_interval: 30s
   failover/logs:
     priority_levels:
       - [logs/vip]
+{% if ingest_fallbacks %}
       - [{% for fb in ingest_fallbacks %}logs/vm{{ loop.index }}{% if not loop.last %}, {% endif %}{% endfor %}]
+{% endif %}
     retry_interval: 30s
 
 exporters:
@@ -177,7 +183,7 @@ service:
       processors: [memory_limiter, filter/process_top, transform/process_trim, resource/sentinel, batch]
       exporters: [failover/metrics]
     logs:
-      receivers: [otlp, windowseventlog/application, windowseventlog/system{% for path in file_paths %}, filelog/custom_{{ loop.index }}{% endfor %}]
+      receivers: [otlp, windowseventlog/application, windowseventlog/system{% for item in file_paths %}, filelog/custom_{{ loop.index }}{% endfor %}]
       processors: [memory_limiter, resource/sentinel, transform/winevent_sev, filter/minlevel, batch]
       exporters: [failover/logs]
 {% if traces %}

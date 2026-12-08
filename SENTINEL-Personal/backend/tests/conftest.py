@@ -1,4 +1,4 @@
-"""Shared test helpers. The example app YAML takes its servers from inventory-example/hosts/<app>.ini."""
+"""Shared test helpers. The example app YAML takes its servers from fixtures/inventory-example/hosts/<app>.ini."""
 import os
 import shutil
 from pathlib import Path
@@ -8,7 +8,7 @@ from pathlib import Path
 # tests/jobs/test_e2e_fixes_1206.py checks that with the setting off.
 os.environ.setdefault("SENTINEL_ALERT_ON_PLACEHOLDER_ENDPOINTS", "true")
 
-EXAMPLE_HOSTS = Path(__file__).parents[2] / "inventory-example" / "hosts"
+EXAMPLE_HOSTS = Path(__file__).parents[2] / "fixtures/inventory-example" / "hosts"
 
 
 def copy_example_hosts(apps_dir) -> None:

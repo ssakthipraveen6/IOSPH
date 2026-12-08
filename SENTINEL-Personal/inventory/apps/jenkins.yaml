@@ -189,3 +189,7 @@ log_rules:
   - source: avi
     min_level: WARN
     sample_percent: 5
+  # Uncomment and adjust to tail the Jenkins controller log directly from hosts:
+  # - source: /var/log/jenkins/jenkins.log
+  #   min_level: WARN
+  #   multiline_start: '^\d{4}-\d{2}-\d{2}'

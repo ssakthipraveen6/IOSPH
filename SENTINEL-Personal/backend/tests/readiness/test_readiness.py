@@ -17,7 +17,7 @@ NOW = datetime(2026, 12, 5, 12, 0, tzinfo=timezone.utc)
 
 
 def _inv():
-    return InventoryStore(ROOT / "inventory-demo", default_env="stg_demo").reload().inventory
+    return InventoryStore(ROOT / "fixtures/inventory-demo", default_env="stg_demo").reload().inventory
 
 
 def _settings(**kw):
@@ -132,7 +132,7 @@ def test_api(tmp_path):
         def instant_by_name(self, names, extra_filters=None):
             return {n: [] for n in names}
 
-    settings = Settings(environment="staging", database_url=f"sqlite:///{tmp_path / 'r.db'}", inventory_dir=ROOT / "inventory-example",
+    settings = Settings(environment="staging", database_url=f"sqlite:///{tmp_path / 'r.db'}", inventory_dir=ROOT / "fixtures/inventory-example",
                         ui_dist_dir=tmp_path / "no-ui", api_metrics_push=False, _env_file=None)
     c = TestClient(create_app(settings=settings, directory=_FakeDir(), metrics=M()))
     c.post("/api/auth/login", json={"username": "admin", "password": "pw"})
@@ -142,6 +142,6 @@ def test_api(tmp_path):
 
 
 def test_example_inventory_placeholders_are_reported_per_app():
-    inv = InventoryStore(ROOT / "inventory-example").reload().inventory
+    inv = InventoryStore(ROOT / "fixtures/inventory-example").reload().inventory
     url = [s for s in evaluate(_settings(), inv, Evidence(), now=NOW) if s.source == "url_checks"]
     assert url and all(s.state == "not_configured" and s.app in s.reason for s in url)

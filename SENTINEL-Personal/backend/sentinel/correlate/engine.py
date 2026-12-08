@@ -106,6 +106,62 @@ def _connected(a: str, b: str, graph: DependencyGraph) -> bool:
     return b in graph.depends_on(a) or a in graph.depends_on(b)
 
 
+def _aware(dt: datetime) -> datetime:
+    from datetime import timezone
+
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+
+
+def change_relation(chg: Change, at: datetime, lookback_s: float) -> tuple[str, float] | None:
+    """How a change relates to an outage that started at ``at``.
+
+    Returns ``("in_progress", minutes_since_start)`` when it started within ``lookback_s``
+    before ``at`` and was not closed before ``at``; ``("finished", minutes_since_close)``
+    when it closed within ``lookback_s`` before ``at``; else ``None``.
+    """
+    at_u = _aware(at)
+    state = (chg.state or "").strip().lower()
+    started = chg.actual_start or (chg.planned_start if state in ("implement", "review") else None)
+    not_closed = chg.closed_at is None or _aware(chg.closed_at) > at_u
+    if started is not None and not_closed:
+        diff = (at_u - _aware(started)).total_seconds()
+        if 0 <= diff <= lookback_s:
+            return ("in_progress", diff / 60.0)
+    if chg.closed_at is not None:
+        diff = (at_u - _aware(chg.closed_at)).total_seconds()
+        if 0 <= diff <= lookback_s:
+            return ("finished", diff / 60.0)
+    return None
+
+
+def _match_changes_for_ci(
+    ci: str | None,
+    changes: list[Change],
+    at: datetime,
+    lookback_s: float,
+) -> tuple[Change | None, list[str]]:
+    """Return the most likely Change matching ``ci`` (in-progress preferred) and reason texts."""
+    if not ci:
+        return None, []
+    in_prog: Change | None = None
+    finished: Change | None = None
+    reasons: list[str] = []
+    for chg in changes:
+        if chg.ci != ci:
+            continue
+        rel = change_relation(chg, at, lookback_s)
+        if rel is None:
+            continue
+        kind, mins = rel
+        if kind == "in_progress":
+            reasons.append(f"change {chg.number} in progress, started {int(mins)} min before")
+            in_prog = chg
+        else:
+            reasons.append(f"change {chg.number} finished {int(mins)} min before")
+            finished = chg
+    return in_prog or finished, reasons
+
+
 def _comp_is_on(cid: str, inventory: Inventory | None, switches: Any) -> bool:
     if switches is not None and not switches.is_on("component", cid):
         return False
@@ -209,12 +265,12 @@ def _shared_problem(
     likely_change: str | None = None
     item = inventory.shared.get(shared_id)
     if item is not None and item.snow_ci:
-        for chg in changes:
-            if chg.ci == item.snow_ci and chg.closed_at:
-                diff = (started_at - chg.closed_at).total_seconds()
-                if 0 <= diff <= cfg.change_lookback_minutes * 60:
-                    reasons.append(f"change {chg.number} finished {int(diff // 60)} min before")
-                    likely_change = chg.number
+        matched, chg_reasons = _match_changes_for_ci(
+            item.snow_ci, changes, started_at, cfg.change_lookback_minutes * 60
+        )
+        if matched is not None:
+            reasons.extend(chg_reasons)
+            likely_change = matched.number
 
     first_by_comp: dict[str, datetime] = {}
     for a in claimed:
@@ -406,13 +462,14 @@ def _problem_for_group(
             reasons.append("started first")
 
         comp_ci = _snow_ci(cid, inventory)
-        for chg in changes:
-            if comp_ci and chg.ci == comp_ci and chg.closed_at:
-                diff = (earliest_by_comp[cid] - chg.closed_at).total_seconds()
-                if 0 <= diff <= change_s:
-                    score += w.servicenow_change
-                    reasons.append(f"change {chg.number} finished {int(diff // 60)} min before")
-                    likely_change = chg.number
+        matched, chg_reasons = _match_changes_for_ci(
+            comp_ci, changes, earliest_by_comp[cid], change_s
+        )
+        if matched is not None:
+            score += len(chg_reasons) * w.servicenow_change
+            reasons.extend(chg_reasons)
+            if likely_change is None or matched.closed_at is None or matched.closed_at > earliest_by_comp[cid]:
+                likely_change = matched.number
 
         if _rule_on(switches, "recent_change") and host_changes:
             for hc in host_changes:

@@ -7,7 +7,7 @@ from sentinel.inventory.loader import InventoryStore
 
 
 def test_inventory_check_passes_on_example_folder(capsys):
-    example_dir = Path(__file__).resolve().parents[3] / "inventory-example"
+    example_dir = Path(__file__).resolve().parents[3] / "fixtures/inventory-example"
     rc = main(["inventory", "check", str(example_dir)])
     out = capsys.readouterr().out
     assert rc == 0, out

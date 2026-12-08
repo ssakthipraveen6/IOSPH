@@ -19,7 +19,7 @@ def test_post_ask_uses_read_only_tools_and_ai_client(tmp_path):
     inv_dir = tmp_path / "inv"
     (inv_dir / "apps").mkdir(parents=True)
     (inv_dir / "apps" / "jenkins.yaml").write_text(
-        (Path(__file__).parents[3] / "inventory-example/apps/jenkins.yaml").read_text(encoding="utf-8"),
+        (Path(__file__).parents[3] / "fixtures/inventory-example/apps/jenkins.yaml").read_text(encoding="utf-8"),
         encoding="utf-8",
     )
     copy_example_hosts(inv_dir / "apps")
@@ -59,7 +59,7 @@ def test_ask_audit_writes_rows_per_call_and_masks_ips(tmp_path):
     inv_dir = tmp_path / "inv"
     (inv_dir / "apps").mkdir(parents=True)
     (inv_dir / "apps" / "jenkins.yaml").write_text(
-        (Path(__file__).parents[3] / "inventory-example/apps/jenkins.yaml").read_text(encoding="utf-8"),
+        (Path(__file__).parents[3] / "fixtures/inventory-example/apps/jenkins.yaml").read_text(encoding="utf-8"),
         encoding="utf-8",
     )
     copy_example_hosts(inv_dir / "apps")

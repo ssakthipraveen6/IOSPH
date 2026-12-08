@@ -1,0 +1,110 @@
+# Template for a SENTINEL v2 application file.
+# Copy to <app>.yaml and remove leading underscores/comments as needed.
+
+# --- 1. Required fields ---
+schema: 2
+app: my-app
+name: My Application
+owner_group: devops
+snow_ci: CI-MYAPP          # CI name as shown in ServiceNow (or its 32-hex sys_id)
+category: ci_cd          # scm | ci_cd | artifact_repository | security_scanner | quality | deploy | testing | internal
+tier: tier1
+regions: [emea, apac, amer]
+# pack: my-pack          # optional: defaults to `app`
+# env: prod              # prod | staging. Which PROD/STG toggle shows this app. Defaults to the install's
+                         # SENTINEL_INVENTORY_DEFAULT_ENV (or SENTINEL_ENVIRONMENT). Components and node
+                         # groups can set their own env to override it.
+
+# --- 2. Switches ---
+enabled: true
+# paused_until: 2026-12-01T08:00:00Z
+# reason: "Maintenance window"
+
+# --- 3. Topology ---
+shared: [avi-emea, corp-ldap]
+depends_on_apps: []
+
+components:
+  - id: web
+    kind: url            # server | database | avi_vs | url | nas_share | k8s_cluster | custom_check
+    name: Web UI
+    owner_group: devops
+    region: emea
+    hosts: ["https://my-app.example.internal"]
+    secret: my-app-token
+    depends_on: ["shared/avi-emea"]
+    enabled: true
+  # - id: stg-web          # a staging copy inside the same app file
+  #   kind: url
+  #   env: staging
+  #   hosts: ["https://my-app-stg.example.internal"]
+  # - id: web           # a server component: list hosts here, or keep them in hosts/<app>.ini
+  #   kind: server
+  #   hosts_from: web     # group [web] in hosts/<app>.ini; [windows]/[linux] there give each server's OS
+
+node_groups:
+  - id: workers
+    name: Worker Pool
+    role: build_agent
+    os: linux            # windows | linux
+    region: emea
+    expected_count: 10
+    discovery: pack      # pack | k8s | hosts | none
+    # hosts_from: workers  # with discovery: hosts, take the servers from group [workers] in hosts/<app>.ini
+    warn_below_pct: 90
+    crit_below_pct: 75
+    owner_group: devops
+    enabled: true
+
+# --- 4. Signals and log patterns ---
+signals: {}
+  # queue_length:
+  #   warn: 20
+  #   crit: 50
+  #   pinned: true
+  #   enabled: true
+
+log_patterns: {}
+  # oom:
+  #   enabled: true
+  #   severity: critical
+  #   min_count_5m: 1
+
+# --- 5. Fix actions ---
+fix_actions: []
+  # - id: restart-svc
+  #   title: Restart service
+  #   type: ssh
+  #   target: worker-01.example.internal
+  #   risk: low
+
+# --- 6. Log rules ---
+log_rules: []
+  # Any source starting with `/` or a Windows drive letter (`C:\...`) reads that log file:
+  # - source: /var/atlassian/application-data/bitbucket/log/atlassian-bitbucket.log
+  #   min_level: WARN
+  #   multiline_start: '^\d{4}-\d{2}-\d{2}'
+  # - source: avi
+  #   min_level: WARN
+  #   sample_percent: 20
+
+# --- API endpoints (optional) ---
+# Use these when the pack has no built-in call for a value, or the vendor API differs
+# from what the pack expects. Paths are relative to the url component; fields are
+# dotted JSON paths (list indexes allowed, e.g. data.0.version).
+# endpoints:
+#   version:
+#     app: {path: /api/version, field: version}
+#   licence:
+#     path: /api/licence
+#     expires_field: expiresAt          # ISO 8601, epoch seconds/ms, or set date_format
+#     seats_used_field: usedSeats
+#     seats_total_field: totalSeats
+#   members:
+#     workers:                          # node group id (discovery: pack)
+#       path: /api/agents
+#       list_field: items
+#       name_field: name
+#       state_field: status
+#       online_values: [online, idle]
+#       busy_values: [building]

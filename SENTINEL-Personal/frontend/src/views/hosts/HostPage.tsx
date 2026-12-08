@@ -38,7 +38,8 @@ interface DiskRow {
 interface HostDetail {
   host: string;
   os: string | null;
-  cpu_per_core: Array<{ cpu?: string; core?: string | number; pct: number }>;
+  cpu_pct?: number | null;
+  cpu_per_core: Array<{ cpu?: string; core?: string | number; pct: number }> | null;
   disks: DiskRow[];
   memory?: { used_pct?: number };
   network?: { bytes_per_sec?: number };
@@ -72,7 +73,13 @@ export function HostPage() {
     points: seriesApi.data?.results[i]?.series[0]?.points ?? [],
   }));
   const cores = data?.cpu_per_core ?? [];
-  const cpuNow = cores.length ? Math.round(cores.reduce((a, c) => a + c.pct, 0) / cores.length) : null;
+  const cpuNow =
+    data?.cpu_pct != null
+      ? Math.round(data.cpu_pct)
+      : cores.length
+        ? Math.round(cores.reduce((a, c) => a + c.pct, 0) / cores.length)
+        : null;
+  const hasPerCore = cores.length > 1;
   const memNow = data?.memory?.used_pct != null ? Math.round(data.memory.used_pct) : null;
   const diskNow = sortedDisks[0] ? Math.round(sortedDisks[0].used_pct) : null;
   const net = data?.network?.bytes_per_sec;
@@ -117,7 +124,14 @@ export function HostPage() {
       {tab === "resources" && (
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 12 }}>
-            <StatTile label="CPU now" value={cpuNow} unit="%" hint={`${cores.length} core(s)`} tone={tone(cpuNow)} loading={hostApi.loading && !data} />
+            <StatTile
+              label="CPU now"
+              value={cpuNow}
+              unit="%"
+              hint={hasPerCore ? `${cores.length} core(s)` : cpuNow != null ? "Overall CPU" : undefined}
+              tone={tone(cpuNow)}
+              loading={hostApi.loading && !data}
+            />
             <StatTile label="Memory used" value={memNow} unit="%" tone={tone(memNow)} loading={hostApi.loading && !data} />
             <StatTile label="Fullest disk" value={diskNow} unit="%" hint={sortedDisks[0]?.mount} tone={tone(diskNow)} loading={hostApi.loading && !data} />
             <StatTile
@@ -140,23 +154,38 @@ export function HostPage() {
             {() => <TimeSeries series={lines} unit="%" height={200} />}
           </Tile>
 
-          <Tile title="CPU per core" state={hostApi} minHeight={48} empty="No CPU samples">
-            {(d) => (
-              <div data-testid="cpu-strip" style={{ display: "flex", flexWrap: "wrap", gap: 2 }}>
-                {d.cpu_per_core.map((c, i) => (
-                  <div
-                    key={String(c.cpu ?? c.core ?? i)}
-                    title={`Core ${c.cpu ?? c.core ?? i}: ${c.pct}%`}
-                    style={{
-                      width: 10,
-                      height: 18,
-                      borderRadius: 2,
-                      background: c.pct > 85 ? "var(--crit)" : c.pct > 60 ? "var(--warn)" : "var(--ok)",
-                    }}
-                  />
-                ))}
-              </div>
-            )}
+          <Tile
+            title={hasPerCore ? "CPU per core" : "CPU utilization"}
+            state={hostApi}
+            minHeight={48}
+            isEmpty={(d) => !(d.cpu_per_core && d.cpu_per_core.length > 0) && d.cpu_per_core !== null && d.cpu_pct == null}
+            empty="No CPU samples"
+          >
+            {(d) =>
+              d.cpu_per_core && d.cpu_per_core.length > 1 ? (
+                <div data-testid="cpu-strip" style={{ display: "flex", flexWrap: "wrap", gap: 2 }}>
+                  {d.cpu_per_core.map((c, i) => (
+                    <div
+                      key={String(c.cpu ?? c.core ?? i)}
+                      title={`Core ${c.cpu ?? c.core ?? i}: ${c.pct}%`}
+                      style={{
+                        width: 10,
+                        height: 18,
+                        borderRadius: 2,
+                        background: c.pct > 85 ? "var(--crit)" : c.pct > 60 ? "var(--warn)" : "var(--ok)",
+                      }}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                  {cpuNow != null && <CapacityBar pct={cpuNow} />}
+                  <div style={{ fontSize: 12, color: "var(--muted)" }}>
+                    Per-core figures are not sent by the agent (collector 0.160).
+                  </div>
+                </div>
+              )
+            }
           </Tile>
 
           <Tile title="Disks" state={hostApi} minHeight={80} empty="No disks">

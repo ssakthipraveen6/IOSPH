@@ -45,6 +45,8 @@ class Inventory:
     host_os: dict[str, str] = field(default_factory=dict)
     # IP address of each host, from ``ansible_host=`` in the hosts/<app>.ini files (for asset search).
     host_ip: dict[str, str] = field(default_factory=dict)
+    # Optional site override per host from ``sentinel_site=`` in hosts/<app>.ini.
+    host_site: dict[str, str] = field(default_factory=dict)
     # Set on an environment view (PROD/STG toggle): apps whose own env is that environment.
     # App-wide data (app-level alerts, the app's own ServiceNow CI) shows only for these.
     # None = every app (the whole inventory).
@@ -170,8 +172,8 @@ class InventoryStore:
         if not app_entries and not (self.directory / "apps").exists():
             self._current = Inventory(
                 apps=self._current.apps, components=self._current.components, shared=shared_items,
-                host_os=self._current.host_os, host_ip=self._current.host_ip, correlation=correlation,
-                anomaly=anomaly,
+                host_os=self._current.host_os, host_ip=self._current.host_ip,
+                host_site=self._current.host_site, correlation=correlation, anomaly=anomaly,
             )
             from sentinel.api.cache import invalidate_view_cache
 
@@ -181,6 +183,7 @@ class InventoryStore:
         candidates: dict[str, tuple[Path, AppFile]] = {}
         host_os: dict[str, str] = {}
         host_ip: dict[str, str] = {}
+        host_site: dict[str, str] = {}
 
         for base_dir, path in app_entries:
             if path.name.startswith("_"):
@@ -208,6 +211,9 @@ class InventoryStore:
                     ip = hosts_file.host_vars.get(host, {}).get("ansible_host")
                     if ip and ip != host:
                         host_ip[host] = ip
+                    site = hosts_file.host_vars.get(host, {}).get("sentinel_site")
+                    if site:
+                        host_site[host] = site
             elif uses_hosts_file(app_file):
                 errors.append(FileError(
                     file=str(path),
@@ -358,8 +364,11 @@ class InventoryStore:
                             host_os.setdefault(h, self._current.host_os[h])
                         if h in self._current.host_ip:
                             host_ip.setdefault(h, self._current.host_ip[h])
+                        if h in self._current.host_site:
+                            host_site.setdefault(h, self._current.host_site[h])
         self._current = Inventory(
-            apps=new_apps, components=new_components, shared=shared_items, host_os=host_os, host_ip=host_ip,
+            apps=new_apps, components=new_components, shared=shared_items,
+            host_os=host_os, host_ip=host_ip, host_site=host_site,
             correlation=correlation, anomaly=anomaly,
         )
         from sentinel.api.cache import invalidate_view_cache

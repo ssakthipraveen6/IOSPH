@@ -8,7 +8,7 @@ import xml.etree.ElementTree as ET
 import pytest
 
 ROOT = Path(__file__).parents[2]
-CH = ROOT / "pre-req" / "03-clickhouse-rhel"
+CH = ROOT / "infra" / "pre-req" / "03-clickhouse-rhel"
 
 
 def _bash() -> str | None:
@@ -69,8 +69,8 @@ def test_gateway_writes_as_write_user_and_readers_read_only():
     from sentinel.config import Settings
     from sentinel.inventory.loader import InventoryStore
 
-    st = InventoryStore(ROOT / "inventory-example")
+    st = InventoryStore(ROOT / "fixtures/inventory-example")
     st.reload()
-    s = Settings(inventory_dir=ROOT / "inventory-example")
+    s = Settings(inventory_dir=ROOT / "fixtures/inventory-example")
     assert "username: sentinel_rw" in render_gateway_config(st.current, s)
     assert gateway_secret_map(s, st.current)["SENTINEL_CLICKHOUSE_PASSWORD"] == s.clickhouse_write_password_secret

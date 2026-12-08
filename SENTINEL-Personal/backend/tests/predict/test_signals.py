@@ -8,7 +8,7 @@ ROOT = Path(__file__).parents[3]
 
 
 def test_signal_catalogue_from_demo_inventory():
-    inv = InventoryStore(ROOT / "inventory-demo", default_env="stg_demo").reload().inventory
+    inv = InventoryStore(ROOT / "fixtures/inventory-demo", default_env="stg_demo").reload().inventory
     specs = catalogue(inv)
     ids = {s.id for s in specs}
     assert "host.cpu" in ids

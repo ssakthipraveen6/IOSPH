@@ -33,7 +33,7 @@ class ProbeConfig(BaseModel):
     packages: bool = True
     interval_seconds: int = Field(default=60, ge=10)
     canary: bool = False
-    # Dependency discovery: send established TCP connections (see docs/inventory.md).
+    # Dependency discovery: send established TCP connections (see docs/guides/inventory.md).
     connections: bool = True
     ignore_ports: list[int] = Field(default_factory=lambda: [22, 3389, 5985, 5986, 4317, 4318])
 
@@ -68,7 +68,7 @@ class Component(BaseModel):
     reason: str | None = None
     probe: ProbeConfig | None = None
     # nas_share only: ids of components or node groups in this app whose servers mount the
-    # share. Empty = every server whose probe lists nas_paths (see docs/inventory.md).
+    # share. Empty = every server whose probe lists nas_paths (see docs/guides/inventory.md).
     mounted_by: HostGroups = Field(default_factory=list)
     # nas_share only: how SENTINEL reads capacity. rest = SENTINEL_NAS_REST_URL (default);
     # snmp = SNMP v2c to ``filer_host`` (port ``port`` or 161, community from ``secret``),
@@ -102,6 +102,7 @@ class NodeGroup(BaseModel):
     crit_below_pct: int = Field(default=75, ge=0, le=100)
     owner_group: str = "ops"
     snow_ci: str | None = None
+    site: str | None = None
     enabled: bool = True
     paused_until: datetime | None = None
     reason: str | None = None
@@ -165,6 +166,7 @@ class LogRule(BaseModel):
 
     source: str
     min_level: Literal["DEBUG", "INFO", "WARN", "ERROR"] = "WARN"
+    multiline_start: str | None = None
     namespaces: list[str] = Field(default_factory=list)
     sample_percent: int = Field(default=100, ge=1, le=100)
     keep_unparsed: bool = False
@@ -262,7 +264,7 @@ class GithubIssues(BaseModel):
 
 
 class IssuesConfig(BaseModel):
-    """Where the Open issues view reads this app's issues (see docs/inventory.md)."""
+    """Where the Open issues view reads this app's issues (see docs/guides/inventory.md)."""
 
     model_config = {"extra": "forbid"}
 
@@ -283,7 +285,7 @@ JOURNEY_STEP_TYPES = ("http", "git", "jenkins", "upload_download", "browser")
 
 
 class JourneyStep(BaseModel):
-    """One step of a golden journey. The other keys depend on the type (see docs/inventory.md)."""
+    """One step of a golden journey. The other keys depend on the type (see docs/guides/inventory.md)."""
 
     model_config = {"extra": "allow"}
 
@@ -319,6 +321,7 @@ class AppFile(BaseModel):
     category: AppCategory | None = None
     tier: str | None = None
     pack: str | None = None
+    site: str | None = None
     slo_objective: float = 99.9
     enabled: bool = True
     paused_until: datetime | None = None

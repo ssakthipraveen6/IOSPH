@@ -17,14 +17,10 @@ Load this file at the start of a session to understand the repository structure,
 | `backend/` | FastAPI app (`sentinel/main.py`), API routers (`sentinel/api/`), auth, secrets, collectors, correlation, alerts, and `pytest` suite (`backend/tests/`). |
 | `frontend/` | React UI (`src/views/`, `src/shell/`, `src/shared/`, `src/auth/`), Vitest unit tests, and Playwright E2E (`frontend/e2e/`). |
 | `config/` | Runtime config (`sentinel.env`, `sentinel.env.example`), CyberArk mapping (`secrets.yaml`), local staging secrets (`secrets.local.env`, gitignored), log redaction (`redaction.yaml`), probe config (`probe.json`), Excel column filter (`excel-visible-columns.txt`). |
-| `inventory/` | Active turnkey inventory (`shared.yaml`, `apps/*.yaml`, `hosts/*.ini`, `technologies.yaml`, `action-templates.yaml`, `correlation.yaml`, `anomaly.yaml`). |
-| `inventory-example/` | Clean starter template for `inventory/`. |
-| `inventory-demo/` | Synthetic `stg_demo` inventory for `DEMO` workspace validation. |
-| `excel-dashboards/` | Per-app `<app>.xlsx` workbooks (`excel-dashboards-example/` & `excel-dashboards-demo/`). |
-| `deploy/` | Offline Windows bundle builder (`build-bundle.ps1`), `PORTS.md`, `versions.json`, `backup/`. |
-| `docs/` | `architecture.md`, `production-readiness-map.md`, `views-and-files-map.md`, `go-live-checklist.md`, `RUNBOOK.md`, `excel-dashboards.md`, `cleanup-plan.md`, `theme-backup/` (preserve). |
-| `versions/eol.yaml` | Canonical EOL & supported software version matrix. |
-| `Details.md` | Full file-by-file and symbol reference for `backend/sentinel/` and `frontend/src/`. |
+| `inventory/` | Active turnkey estate (`shared.yaml`, `apps/*.yaml`, `hosts/*.ini`, `excel-dashboards/`, `versions/eol.yaml`, `technologies.yaml`, `action-templates.yaml`, `correlation.yaml`, `anomaly.yaml`). |
+| `infra/` | Packaging & server setup (`infra/deploy/build-bundle.ps1`, `PORTS.md`, `versions.json`, `infra/pre-req/` Windows/Ansible/ClickHouse/IIS/ChatOps). |
+| `fixtures/` | Non-prod samples & test fixtures (`inventory-example/`, `inventory-demo/`, `excel-dashboards-example/`, `excel-dashboards-demo/`, `demo/`). |
+| `docs/` | Grouped docs (`docs/rollout/`, `docs/guides/`, `docs/architecture/`, `docs/validation/`, `docs/archive/` including `theme-backup/`). |
 
 ---
 
@@ -66,8 +62,8 @@ Load this file at the start of a session to understand the repository structure,
   $env:SENTINEL_ENVIRONMENT="staging"; $env:SENTINEL_ENVIRONMENTS='["prod","staging"]'
   $env:SENTINEL_DIRECTORY="fake"; $env:SENTINEL_SECRET_PROVIDER="env"
   $env:SENTINEL_INVENTORY_DIR="../inventory"; $env:SENTINEL_DEMO_ENV="true"
-  $env:SENTINEL_DEMO_INVENTORY_DIR="../inventory-demo"
-  $env:SENTINEL_EXCEL_DASHBOARDS_DIR="../excel-dashboards"; $env:SENTINEL_UI_MAX_PHASE="3"
+  $env:SENTINEL_DEMO_INVENTORY_DIR="../fixtures/inventory-demo"
+  $env:SENTINEL_EXCEL_DASHBOARDS_DIR="../inventory/excel-dashboards"; $env:SENTINEL_UI_MAX_PHASE="3"
   $env:SENTINEL_API_METRICS_PUSH="false"; $env:SENTINEL_DATABASE_URL="sqlite:///./sentinel_dev.db"
   .\.venv\Scripts\python.exe -m uvicorn sentinel.main:create_app --factory --host 127.0.0.1 --port 8000
   ```
@@ -104,5 +100,27 @@ Load this file at the start of a session to understand the repository structure,
 ## 6. Guardrails & Gotchas
 1. **TLS Enforcement:** Never instantiate bare `httpx.Client(` in `backend/sentinel/` — always use `sentinel.net.make_client(...)` (`tests/test_no_insecure_tls.py` enforces this).
 2. **Multipart Form Uploads:** `python-multipart` is not in `pyproject.toml`; use raw `await request.body()` + query parameters for binary uploads (see `POST /api/excel-dashboards/upload`).
-3. **Hygiene:** Never commit `config/secrets.local.env`, `*.db`, or `dist-bundle/`. Preserve `docs/theme-backup/`.
+3. **Hygiene:** Never commit `config/secrets.local.env`, `*.db`, or `dist-bundle/`. Preserve `docs/archive/theme-backup/`.
 4. **Readiness Contract:** Any new menu view ID added to `frontend/src/shell/nav.ts` must either map to a source in `frontend/src/shared/readiness.ts` or be listed in `no_data_views` in `backend/tests/readiness/test_readiness.py`.
+
+---
+
+## 7. Adding New Functions, APIs, or Views
+
+### Backend (`backend/sentinel/`)
+1. **Domain Logic:** Add module/functions under the appropriate package (`alerts/`, `collect/`, `correlate/`, `actions/`, `predict/`, etc.).
+2. **API Router:** Add/update `backend/sentinel/api/<feature>.py` and register in `backend/sentinel/main.py`:
+   - Enforce RBAC with `Depends(require_role(Role.viewer | Role.operator | Role.admin))`.
+   - Scope data by environment (`PROD`/`STG`/`DEMO`) with `request_scope(request)` / `request_scopes(request)` (`sentinel/envscope.py`).
+   - Add `@cached_view(seconds)` (`sentinel/api/cache.py`) on read-heavy GET endpoints.
+   - Use `sentinel.net.make_client(...)` for outbound HTTP and `get_secret("<name>")` + `config/secrets.yaml` for credentials.
+3. **Database / Config:** Add SQLAlchemy models + Alembic migration in `backend/migrations/versions/` if adding tables/columns; add new settings to `backend/sentinel/config.py`, `config/sentinel.env`, `config/sentinel.env.example`, and `docs/rollout/production-readiness-map.md`.
+4. **Tests:** Add `backend/tests/...` (using `fixtures/inventory-example` / `fixtures/inventory-demo`).
+
+### Frontend (`frontend/src/`)
+1. **View Component:** Create `frontend/src/views/<feature>/<Feature>View.tsx` using `<ViewFrame>`, `useApi` / `apiFetch`, and shared primitives (`DataTable`, `BarChart`, `Donut`, `TimeSeries`, `KpiStrip`, `EmptyState`).
+2. **Wiring:**
+   - Lazy-load and route in `frontend/src/App.tsx`.
+   - Add to `NAV` (with `phase` and optional `minRole: "admin"`) in `frontend/src/shell/nav.ts`, icon in `NavIcons.tsx`, and chunk/paths in `prefetch.ts`.
+   - Register the view ID in `ALL_VIEW_IDS` (`backend/sentinel/api/switches.py`), `backend/sentinel/api/view_gate.py`, and `frontend/src/shared/readiness.ts` (or `no_data_views` in `backend/tests/readiness/test_readiness.py`).
+3. **Tests & Docs:** Add `<Feature>View.test.tsx`, run the Section 5 test/build suites, and update `docs/architecture/Details.md` and `docs/architecture/views-and-files-map.md`.

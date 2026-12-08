@@ -440,6 +440,12 @@ def _alerts(ctx: JobContext) -> None:
     engine.set_windows(lambda _now: windows)
     engine.tick(ctx.now)
 
+    held_samples = [Sample(labels={}, value=float(engine.last_unknown_count), at=ctx.now, name="sentinel_alert_rules_unknown")]
+    if engine.last_all_held:
+        held_samples.append(Sample(labels={"reason": "store_unavailable"}, value=1.0, at=ctx.now, name="sentinel_alerts_held"))
+    if ctx.writer is not None:
+        ctx.writer.write(held_samples)
+
     if ctx.engine is not None:
         from sqlalchemy import select
         from sqlalchemy.orm import Session

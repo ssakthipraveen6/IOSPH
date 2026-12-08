@@ -32,10 +32,12 @@ receivers:
         mute_process_name_error: true
   journald:
     directory: /var/log/journal
-{% for path in file_paths %}
+{% for item in file_paths %}
   filelog/custom_{{ loop.index }}:
     include:
-      - {{ path }}
+      - {{ item.path }}
+    multiline:
+      line_start_pattern: '{{ item.multiline_start }}'
     operators:
       - type: regex_parser
         regex: '(?P<sev>TRACE|DEBUG|INFO|WARN|WARNING|ERROR|SEVERE|FATAL|CRITICAL)'
@@ -114,12 +116,16 @@ connectors:
   failover/metrics:
     priority_levels:
       - [metrics/vip]
+{% if ingest_fallbacks %}
       - [{% for fb in ingest_fallbacks %}metrics/vm{{ loop.index }}{% if not loop.last %}, {% endif %}{% endfor %}]
+{% endif %}
     retry_interval: 30s
   failover/logs:
     priority_levels:
       - [logs/vip]
+{% if ingest_fallbacks %}
       - [{% for fb in ingest_fallbacks %}logs/vm{{ loop.index }}{% if not loop.last %}, {% endif %}{% endfor %}]
+{% endif %}
     retry_interval: 30s
 
 exporters:
@@ -167,7 +173,7 @@ service:
       processors: [memory_limiter, filter/process_top, transform/process_trim, resource/sentinel, batch]
       exporters: [failover/metrics]
     logs:
-      receivers: [otlp, journald{% for path in file_paths %}, filelog/custom_{{ loop.index }}{% endfor %}]
+      receivers: [otlp, journald{% for item in file_paths %}, filelog/custom_{{ loop.index }}{% endfor %}]
       processors: [memory_limiter, resource/sentinel, transform/journald_sev, filter/minlevel, batch]
       exporters: [failover/logs]
 {% if traces %}

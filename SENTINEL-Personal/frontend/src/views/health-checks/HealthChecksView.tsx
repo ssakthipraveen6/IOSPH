@@ -160,7 +160,7 @@ export function HealthChecksView() {
             </select>
           </label>
           {runs.length === 0 ? (
-            <EmptyState message="No journeys for this app. Add a journeys: list to the app's YAML file (see docs/inventory.md)." />
+            <EmptyState message="No journeys for this app. Add a journeys: list to the app's YAML file (see docs/guides/inventory.md)." />
           ) : (
             <DataTable
               rows={runs}

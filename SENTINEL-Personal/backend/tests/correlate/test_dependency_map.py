@@ -218,7 +218,7 @@ def test_example_correlation_yaml_is_valid():
 
     from sentinel.correlate.settings import load_correlation_file
 
-    cfg = load_correlation_file(Path(__file__).parents[3] / "inventory-example" / "correlation.yaml")
+    cfg = load_correlation_file(Path(__file__).parents[3] / "fixtures/inventory-example" / "correlation.yaml")
     assert cfg == CorrelationSettings()  # the example documents the defaults
 
 
@@ -290,7 +290,7 @@ def test_map_and_drift_api(tmp_path):
     from sentinel.inventory.links import record_links
     from tests.conftest import copy_example_hosts
 
-    example = Path(__file__).parents[3] / "inventory-example"
+    example = Path(__file__).parents[3] / "fixtures/inventory-example"
     (tmp_path / "apps").mkdir()
     for name in ("jenkins", "bitbucket"):
         (tmp_path / "apps" / f"{name}.yaml").write_text((example / "apps" / f"{name}.yaml").read_text(encoding="utf-8"), encoding="utf-8")

@@ -180,7 +180,7 @@ class E2EHarness:
 
 @pytest.fixture
 def e2e(tmp_path):
-    example_dir = Path(__file__).parents[3] / "inventory-example"
+    example_dir = Path(__file__).parents[3] / "fixtures/inventory-example"
     inv_dir = tmp_path / "inv"
     (inv_dir / "apps").mkdir(parents=True)
     (inv_dir / "shared.yaml").write_text((example_dir / "shared.yaml").read_text(encoding="utf-8"), encoding="utf-8")

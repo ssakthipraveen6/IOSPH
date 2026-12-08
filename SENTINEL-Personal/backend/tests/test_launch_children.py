@@ -5,7 +5,7 @@ from sentinel.collect.gateway_env import gateway_secret_map, resolve_env
 from sentinel.config import Settings
 from sentinel.inventory.loader import InventoryStore
 
-INV = Path(__file__).parents[2] / "inventory-example"
+INV = Path(__file__).parents[2] / "fixtures/inventory-example"
 
 
 def _store():

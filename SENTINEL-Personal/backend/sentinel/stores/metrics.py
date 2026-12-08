@@ -96,7 +96,11 @@ class MetricsClient:
                 resp.raise_for_status()
                 self._pool.mark_ok(url)
                 return resp.json()
-            raise StoreUnavailable(str(last_exc) if last_exc else "No VictoriaMetrics nodes configured")
+            if last_exc:
+                raise StoreUnavailable(str(last_exc))
+            if self.urls:
+                raise StoreUnavailable(f"All VictoriaMetrics nodes unreachable: {', '.join(self.urls)}")
+            raise StoreUnavailable("No VictoriaMetrics nodes configured")
         finally:
             timing = store_timing_var.get()
             if timing is not None:

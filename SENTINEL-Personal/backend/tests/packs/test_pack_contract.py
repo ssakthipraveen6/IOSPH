@@ -174,7 +174,7 @@ def test_bitbucket_real_licence_from_expiry_ms():
 
 
 def test_inventory_example_loads_all_three_apps_cleanly():
-    inv_dir = Path(__file__).parents[3] / "inventory-example"
+    inv_dir = Path(__file__).parents[3] / "fixtures/inventory-example"
     store = InventoryStore(inv_dir)
     res = store.reload()
     assert res.errors == []

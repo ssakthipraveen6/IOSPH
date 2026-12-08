@@ -56,11 +56,11 @@ def test_hosts_apps_databases_platform_and_ping(tmp_path):
     inv_dir = tmp_path / "inv"
     (inv_dir / "apps").mkdir(parents=True)
     (inv_dir / "shared.yaml").write_text(
-        (Path(__file__).parents[3] / "inventory-example/shared.yaml").read_text(encoding="utf-8"),
+        (Path(__file__).parents[3] / "fixtures/inventory-example/shared.yaml").read_text(encoding="utf-8"),
         encoding="utf-8",
     )
     (inv_dir / "apps" / "jenkins.yaml").write_text(
-        (Path(__file__).parents[3] / "inventory-example/apps/jenkins.yaml").read_text(encoding="utf-8"),
+        (Path(__file__).parents[3] / "fixtures/inventory-example/apps/jenkins.yaml").read_text(encoding="utf-8"),
         encoding="utf-8",
     )
     copy_example_hosts(inv_dir / "apps")

@@ -10,7 +10,7 @@ def test_template_placeholders_are_all_listed(tmp_path, monkeypatch):
     env = tmp_path / "sentinel.env"
     env.write_text((ROOT / "config" / "sentinel.env.example").read_text(encoding="utf-8"), encoding="utf-8")
     monkeypatch.setenv("SENTINEL_CONFIG_FILE", str(env))
-    s = Settings(_env_file=None, environment="prod", inventory_dir=ROOT / "inventory-example",
+    s = Settings(_env_file=None, environment="prod", inventory_dir=ROOT / "fixtures/inventory-example",
                  secrets_file=ROOT / "config" / "secrets.yaml", secret_provider="ccp", directory="ldap")
     gaps = setup_check.run(s)
     fills = [g for g in gaps if g.area == "settings" and "placeholder" in g.what]

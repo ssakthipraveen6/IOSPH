@@ -210,7 +210,7 @@ export function ExcelDashboardsView() {
       )}
 
       {apps.length === 0 && !listApi.loading ? (
-        <EmptyState message="No dashboard files yet. Put <app>.xlsx files in the dashboards folder (see docs/excel-dashboards.md)." />
+        <EmptyState message="No dashboard files yet. Put <app>.xlsx files in the dashboards folder (see docs/guides/excel-dashboards.md)." />
       ) : (
         <>
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "end" }}>

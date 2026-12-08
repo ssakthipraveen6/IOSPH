@@ -1,7 +1,7 @@
 # Correlation tuning for SENTINEL. Lives next to apps/, hosts/ and shared.yaml and is
 # reloaded with them every 60 s. A file with errors is rejected and the last good values stay
 # (the error shows on the Inventory page). Every value below is the built-in default, so
-# deleting this file changes nothing. See docs/inventory.md, "Correlation settings".
+# deleting this file changes nothing. See docs/guides/inventory.md, "Correlation settings".
 
 # Alerts on related items that start within this many minutes of each other form one problem.
 group_window_minutes: 15

@@ -31,7 +31,7 @@ def _viewer_client(app) -> TestClient:
 
 def _prod_only_bitbucket(tmp_path, monkeypatch):
     """A copy of the example inventory where bitbucket has no staging items, so it is PROD only."""
-    src = Path(__file__).parents[3] / "inventory-example"
+    src = Path(__file__).parents[3] / "fixtures/inventory-example"
     inv = tmp_path / "inv"
     shutil.copytree(src, inv)
     bb = yaml.safe_load((inv / "apps" / "bitbucket.yaml").read_text(encoding="utf-8"))

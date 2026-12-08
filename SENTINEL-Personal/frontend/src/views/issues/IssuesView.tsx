@@ -152,7 +152,7 @@ export function IssuesView() {
       )}
 
       {nothingConfigured ? (
-        <EmptyState message="Jira and GitHub are not set up. Set SENTINEL_JIRA_URL or SENTINEL_GITHUB_API_URL and add an issues: block to each app's YAML (see docs/inventory.md)." />
+        <EmptyState message="Jira and GitHub are not set up. Set SENTINEL_JIRA_URL or SENTINEL_GITHUB_API_URL and add an issues: block to each app's YAML (see docs/guides/inventory.md)." />
       ) : (
         <>
           {(data?.summary.by_app.length ?? 0) > 0 && (

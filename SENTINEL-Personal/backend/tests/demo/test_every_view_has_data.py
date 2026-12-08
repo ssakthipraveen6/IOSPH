@@ -26,16 +26,16 @@ def test_every_view_has_data_in_stg_demo(tmp_path):
         environment="staging",
         environments=["prod", "staging"],
         demo_env=True,
-        inventory_dir=ROOT / "inventory-example",
-        demo_inventory_dir=ROOT / "inventory-demo",
-        excel_dashboards_dir=ROOT / "excel-dashboards-example",
+        inventory_dir=ROOT / "fixtures/inventory-example",
+        demo_inventory_dir=ROOT / "fixtures/inventory-demo",
+        excel_dashboards_dir=ROOT / "fixtures/excel-dashboards-example",
         database_url=f"sqlite:///{db_path}",
         ui_dist_dir=tmp_path / "no-ui",
         api_metrics_push=False,
     )
     seed_demo(settings, reset=True)
 
-    demo_inv = InventoryStore(ROOT / "inventory-demo", default_env="stg_demo").reload().inventory
+    demo_inv = InventoryStore(ROOT / "fixtures/inventory-demo", default_env="stg_demo").reload().inventory
     now = datetime.now(timezone.utc)
     samples_now = generate_all(demo_inv, now, now=now)
     samples_prev = generate_all(demo_inv, now - timedelta(days=3), now=now)
@@ -67,7 +67,7 @@ def test_every_view_has_data_in_stg_demo(tmp_path):
         settings=settings,
         directory=_FakeDir(),
         metrics=_DemoMetrics(),
-        log_store=DemoLogStore(ROOT / "inventory-demo"),
+        log_store=DemoLogStore(ROOT / "fixtures/inventory-demo"),
     )
     c = TestClient(app)
     c.post("/api/auth/login", json={"username": "admin", "password": "pw"})

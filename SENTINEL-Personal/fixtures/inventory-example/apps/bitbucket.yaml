@@ -1,0 +1,107 @@
+schema: 2
+app: bitbucket
+name: Bitbucket Data Center
+owner_group: devops
+snow_ci: CI-BITBUCKET
+category: scm
+tier: tier1
+regions: [emea, apac, amer]
+enabled: true
+shared: [avi-emea, avi-apac, avi-amer, nas-emea, pg-core, corp-ldap]
+components:
+  - id: url
+    kind: url
+    name: Bitbucket Web & Git
+    owner_group: devops
+    region: emea
+    hosts: ["https://bitbucket.example.internal"]
+    secret: bitbucket-token
+    depends_on: ["bitbucket/vip", "shared/avi-emea", "shared/pg-core", "shared/nas-emea"]
+  - id: db
+    kind: database
+    name: Bitbucket PostgreSQL
+    owner_group: dba
+    region: emea
+    hosts_from: db             # database server in hosts/bitbucket.ini
+    secret: bitbucket-db-readonly
+    depends_on: ["shared/pg-core"]
+  - id: vip
+    kind: avi_vs
+    name: Bitbucket Data Center Avi VIP
+    owner_group: network-edge
+    snow_ci: CI-BITBUCKET-VIP
+    region: emea
+    hosts: ["FILL-bitbucket-vs"]   # the Avi virtual service name
+    secret: avi-readonly
+    depends_on: ["shared/avi-emea"]
+  - id: nas
+    kind: nas_share
+    name: Bitbucket Data Center Shared Storage
+    owner_group: storage
+    snow_ci: CI-BITBUCKET-NAS
+    region: emea
+    hosts: ["FILL:/vol/bitbucket_shared"]   # the NAS export path (remove "FILL:")
+    depends_on: ["shared/nas-emea"]
+  - id: stg-url
+    kind: url
+    name: Bitbucket Data Center (staging)
+    owner_group: devops
+    snow_ci: CI-BITBUCKET-STG
+    region: emea
+    env: staging
+    hosts: ["https://bitbucket-stg.example.internal"]
+node_groups:
+  - id: cluster-emea
+    name: Bitbucket Cluster EMEA
+    role: app_node
+    os: linux
+    region: emea
+    expected_count: 15
+    hosts_from: cluster-emea
+    discovery: pack
+    owner_group: devops
+  - id: mirror-apac
+    name: Bitbucket Smart Mirror APAC
+    role: mirror
+    os: linux
+    region: apac
+    expected_count: 5
+    hosts_from: mirror-apac
+    discovery: pack
+    owner_group: devops
+  - id: mirror-amer
+    name: Bitbucket Smart Mirror AMER
+    role: mirror
+    os: linux
+    region: amer
+    expected_count: 5
+    hosts_from: mirror-amer
+    discovery: pack
+    owner_group: devops
+  - id: jump
+    name: Bitbucket Jump Servers
+    role: jump_server
+    os: linux
+    region: emea
+    expected_count: 2
+    hosts_from: jump
+    discovery: hosts
+    owner_group: devops
+  - id: stg-nodes
+    name: Bitbucket Data Center Staging Servers
+    role: app_node
+    os: linux
+    region: emea
+    env: staging
+    expected_count: 2
+    hosts_from: stg-nodes
+    discovery: hosts
+    owner_group: devops
+log_rules:
+  - source: avi
+    min_level: WARN
+    sample_percent: 25
+  # Uncomment and adjust to tail the Bitbucket server log directly from hosts:
+  # - source: /var/atlassian/application-data/bitbucket/log/atlassian-bitbucket.log
+  #   min_level: WARN
+  #   multiline_start: '^\d{4}-\d{2}-\d{2}'

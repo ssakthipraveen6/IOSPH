@@ -1,0 +1,61 @@
+flowchart TB
+    %% SENTINEL-Personal — Enterprise Architecture Overview (Management View)
+
+    subgraph EST["Managed Estate (PROD & STG)"]
+        APPS["Enterprise Apps (Jenkins, Artifactory, Bitbucket, SonarQube, ArgoCD...)"]
+        HOSTS["Windows & Linux Servers (hosts/*.ini)"]
+        K8S["Kubernetes Clusters & Workloads"]
+        EDGE["Network Edge (Avi / F5 VIPs) & NAS / SAN Storage"]
+        DB["Databases (PostgreSQL / MSSQL)"]
+    end
+
+    subgraph COL["Telemetry & Edge Collection"]
+        OTEL_AGENT["OTel Collector Agents (Metrics, Logs, Traces)"]
+        PROBE["sentinel_probe (OS, TCP Connections, SBOM, Synthetic Checks)"]
+        GW["OTel Gateway (gateway.yaml, TLS + Bearer Token)"]
+    end
+
+    subgraph DATA["Observability & State Stores"]
+        VM[("VictoriaMetrics (Time-Series Metrics)")]
+        CH[("ClickHouse (Logs & Distributed Traces)")]
+        PG[("PostgreSQL 16 / SQLite (Alerts, Problems, Approvals, Audit)")]
+    end
+
+    subgraph ENT["Enterprise Integrations"]
+        CYBER["CyberArk CCP (10-min SecretCache)"]
+        AD["AD / LDAP & OIDC SSO (RBAC: viewer / operator / manager / admin)"]
+        ITSM["ServiceNow ITSM & Jira / GitHub"]
+        CHAT["Slack / Microsoft Teams (Signed ChatOps) & SMTP"]
+        AI["Enterprise AI Endpoint (Explainability & /ask)"]
+    end
+
+    subgraph CORE["SENTINEL Control Plane (FastAPI + APScheduler)"]
+        API["FastAPI REST API (backend/sentinel/api/*)"]
+        ENG["Engines: AlertEngine · Correlate · Predict · Versions/EOL · ExcelDash"]
+        JOBS["Background Jobs (Rollups, Discovery, Sync, Reports)"]
+        SW["Feature & Switch Gate (views, collectors, jobs, apps, components)"]
+    end
+
+    subgraph UI["Executive & Operator UI (React + TypeScript + Vite)"]
+        SHELL["App Shell (PROD/STG/DEMO Toggle, Favorites, QuickSearch, Welcome)"]
+        VIEWS["Views: Home · Console · Correlation · Hosts · Logs · Management · Excel Dashboards · Security · Features"]
+    end
+
+    APPS & HOSTS & K8S & EDGE & DB --> OTEL_AGENT & PROBE
+    OTEL_AGENT --> GW
+    GW --> VM & CH
+    PROBE -->|"/api/ingest/sbom & connections"| API
+
+    API <--> VM & CH & PG
+    JOBS --> ENG
+    ENG <--> PG & VM & CH
+    API <--> SW
+
+    API <-->|"mTLS / Token"| CYBER
+    API <-->|"Auth & Role Sync"| AD
+    API <-->|"Changes, Incidents, Issues"| ITSM
+    ENG -->|"Alert & Approval Cards"| CHAT
+    API <-->|"Root-Cause Summary"| AI
+
+    SHELL -->|"HTTPS + CSRF + Query Cache"| API
+    VIEWS --- SHELL

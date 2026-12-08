@@ -3,7 +3,7 @@ import uuid
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import Boolean, JSON, Text, select
+from sqlalchemy import Boolean, JSON, Text, func, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
@@ -53,15 +53,29 @@ def list_dashboards(
     }
 
 
+def _ensure_unique_title(session: Session, owner: str, title: str, exclude_id: str | None = None) -> str:
+    clean = title.strip()
+    stmt = select(DashboardRow).where(
+        DashboardRow.owner == owner,
+        func.lower(func.trim(DashboardRow.title)) == clean.lower(),
+    )
+    if exclude_id is not None:
+        stmt = stmt.where(DashboardRow.id != exclude_id)
+    if session.scalars(stmt).first() is not None:
+        raise HTTPException(status_code=409, detail="A dashboard with this title already exists")
+    return clean
+
+
 @router.post("")
 def create_dashboard(
     body: DashboardBody,
     user: SessionUser = Depends(require_role(Role.operator)),
     session: Session = Depends(get_session),
 ) -> dict:
+    clean_title = _ensure_unique_title(session, user.username, body.title)
     row = DashboardRow(
         id=str(uuid.uuid4()),
-        title=body.title,
+        title=clean_title,
         owner=user.username,
         shared=body.shared,
         panels=[p.model_dump() for p in body.panels],
@@ -83,7 +97,7 @@ def update_dashboard(
         raise HTTPException(status_code=404, detail="Dashboard not found")
     if row.owner != user.username and user.role != Role.admin:
         raise HTTPException(status_code=403, detail="Only the dashboard owner can edit it")
-    row.title = body.title
+    row.title = _ensure_unique_title(session, row.owner, body.title, exclude_id=dash_id)
     row.shared = body.shared
     row.panels = [p.model_dump() for p in body.panels]
     session.commit()

@@ -1,0 +1,36 @@
+flowchart LR
+    %% SENTINEL-Personal — Code & Function Execution Flows (Management View)
+
+    subgraph F1["1. Sign-In, RBAC & Secret Flow"]
+        U1["User Signs In (LoginPage)"] -->|"POST /api/auth/login"| AUTH["api/auth.py: login()"]
+        AUTH -->|"prod: LdapDirectory / sso.py; stg: StagingFakeDirectory"| DIR["auth/ldap.py & auth/roles.py: resolve_user_role()"]
+        DIR -->|"Signed Session Cookie + CSRF"| RBAC["require_role(viewer | operator | manager | admin)"]
+        RBAC -->|"get_secret(name)"| SC["secrets/__init__.py: SecretCache (600s TTL)"]
+        SC -->|"prod: ccp | stg: env / secrets.local.env"| VAULT["CyberArk CCP / Local Env"]
+    end
+
+    subgraph F2["2. Signal Ingestion, Alerting & Correlation Flow"]
+        SIG["Metrics (VM) + Probe (/api/ingest/*)"] --> AE["alerts/engine.py: AlertEngine.tick()"]
+        AE -->|"Threshold / Baseline / Log Rules"| AL["AlertRow (DB)"]
+        AL --> CORR["correlate/engine.py: correlate()"]
+        INV["inventory/loader.py: InventoryStore + DependencyGraph"] --> CORR
+        CHG["itsm/models.py: ChangeRow"] --> CORR
+        CORR -->|"Root Cause + Blast Radius"| PROB["ProblemRow -> /api/problems & /api/correlation"]
+        AL & PROB -->|"build_alert_card()"| CHATOUT["notify/chat_send.py -> Slack / Teams"]
+        CHATOUT -->|"Signed Button Click"| CHATIN["api/chatops.py -> handle_chatops_action()"]
+    end
+
+    subgraph F3["3. Remediation & Four-Eyes Approval Flow"]
+        REQ["FixActionsView -> POST /api/actions/run"] --> ACT["api/actions.py + action-templates.yaml"]
+        ACT -->|"Creates Pending Request"| APR["approvals/: Four-Eyes SoD Queue"]
+        APR -->|"Admin / Manager Approves"| RUN["actions/runners: SSH / WinRM / Jenkins"]
+        RUN --> AUD["audit.py: record() -> Immutable Audit Log"]
+    end
+
+    subgraph F4["4. Management Reporting, Excel & Governance Flow"]
+        EXC["ExcelDashboardsView (.xlsx Upload / Stats)"] -->|"POST /upload & GET /stats"| EXAPI["api/excel_dash.py + exceldash/reader.py"]
+        EXAPI -->|"Filter Columns"| COLTXT["config/excel-visible-columns.txt"]
+        MGMT["ManagementView (/management)"] -->|"GET /api/management"| MAPI["api/management.py: compute_management_summary()"]
+        MAPI -->|"INC / RITM / CHG + _classify_issue_type()"| CHARTS["BarChart & Donut Visuals"]
+        FEAT["FeaturesView (Admin Only)"] -->|"Mandatory Reason + Track 'by'"| SWAPI["api/switches.py: set_switch() -> view_gate"]
+    end

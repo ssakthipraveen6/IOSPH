@@ -24,7 +24,7 @@ class Settings(BaseSettings):
     inventory_default_env: Literal["prod", "staging"] | None = None
     # Sample-data validation environment (stg_demo). Never enable in prod.
     demo_env: bool = False
-    demo_inventory_dir: Path = Path("../inventory-demo")
+    demo_inventory_dir: Path = Path("../fixtures/inventory-demo")
     demo_backfill_days: int = 30
     demo_feed_interval_s: int = 60
     site: Literal["site1", "site2"] = "site1"
@@ -46,8 +46,8 @@ class Settings(BaseSettings):
     forwarded_allow_ips: list[str] = []
     ui_dist_dir: Path = Path("../frontend/dist")
     log_dir: Path = Path("C:/sentinel/logs")
-    inventory_dir: Path = Path("../inventory-example")
-    excel_dashboards_dir: Path = Path("../excel-dashboards-example")
+    inventory_dir: Path = Path("../fixtures/inventory-example")
+    excel_dashboards_dir: Path = Path("../fixtures/excel-dashboards-example")
     data_dir: Path = Path("data")
     database_url: str = "sqlite:///./sentinel_dev.db"
     # CyberArk name of the PostgreSQL password; empty = password in the URL or cert login.

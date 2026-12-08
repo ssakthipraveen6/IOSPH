@@ -46,7 +46,7 @@ def test_worker_metrics_client_excludes_stg_demo():
 
 
 def test_prod_and_stg_isolate_demo_data(tmp_path):
-    demo_dir = ROOT / "inventory-demo"
+    demo_dir = ROOT / "fixtures/inventory-demo"
     demo_inv = InventoryStore(demo_dir, default_env="stg_demo").reload().inventory
     now = datetime.now(timezone.utc)
     demo_samples = generate_all(demo_inv, now)
@@ -77,7 +77,7 @@ def test_prod_and_stg_isolate_demo_data(tmp_path):
         environment="staging",
         environments=["prod", "staging"],
         demo_env=True,
-        inventory_dir=ROOT / "inventory-example",
+        inventory_dir=ROOT / "fixtures/inventory-example",
         demo_inventory_dir=demo_dir,
         database_url=f"sqlite:///{tmp_path / 'iso.db'}",
         ui_dist_dir=tmp_path / "no-ui",
@@ -105,8 +105,8 @@ def test_unscoped_endpoints_hide_demo_in_prod_and_staging(tmp_path):
         environment="staging",
         environments=["prod", "staging"],
         demo_env=True,
-        inventory_dir=ROOT / "inventory-example",
-        demo_inventory_dir=ROOT / "inventory-demo",
+        inventory_dir=ROOT / "fixtures/inventory-example",
+        demo_inventory_dir=ROOT / "fixtures/inventory-demo",
         database_url=f"sqlite:///{tmp_path / 'iso_unscoped.db'}",
         ui_dist_dir=tmp_path / "no-ui",
         api_metrics_push=False,

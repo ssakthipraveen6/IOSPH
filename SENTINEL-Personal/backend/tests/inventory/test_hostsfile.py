@@ -119,7 +119,7 @@ def test_example_jenkins_hosts(example_inventory):
 def test_every_example_app_has_a_hosts_file_and_loads():
     from pathlib import Path
 
-    root = Path(__file__).parents[3] / "inventory-example"
+    root = Path(__file__).parents[3] / "fixtures/inventory-example"
     apps = sorted(p.stem for p in (root / "apps").glob("*.yaml") if not p.name.startswith("_"))
     assert apps and all((root / "hosts" / f"{a}.ini").is_file() for a in apps)
     store = InventoryStore(root)
@@ -147,7 +147,7 @@ def test_setup_check_lists_placeholder_servers():
 
     from sentinel.setup_check import _inventory_gaps
 
-    store = InventoryStore(Path(__file__).parents[3] / "inventory-example")
+    store = InventoryStore(Path(__file__).parents[3] / "fixtures/inventory-example")
     store.reload()
     gaps = [g for g in _inventory_gaps(store.current, []) if g.where == "hosts/teamcity.ini"]
     assert any("agents" in g.what and "100 placeholder" in g.what for g in gaps)

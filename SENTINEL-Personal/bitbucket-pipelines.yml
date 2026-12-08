@@ -24,7 +24,7 @@ definitions:
         script:
           - apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates git >/dev/null
           - |
-            export OTELCOL_VERSION=$(python3 -c "import json; print(json.load(open('deploy/versions.json'))['otelcol_contrib'])")
+            export OTELCOL_VERSION=$(python3 -c "import json; print(json.load(open('infra/deploy/versions.json'))['otelcol_contrib'])")
           - test -n "$OTELCOL_VERSION"
           - curl -fsSL "${OTELCOL_MIRROR:-https://github.com/open-telemetry/opentelemetry-collector-releases/releases/download}/v${OTELCOL_VERSION}/otelcol-contrib_${OTELCOL_VERSION}_linux_amd64.tar.gz" | tar -xz -C /usr/local/bin otelcol-contrib
           - export OTELCOL_BIN=/usr/local/bin/otelcol-contrib
@@ -42,7 +42,7 @@ definitions:
           - backend/.venv/bin/pytest -q probe/tests
           # Agent rollout playbooks
           - backend/.venv/bin/pip install -q "ansible-core==2.22.0" "ansible-lint==26.11.1"
-          - (cd pre-req/02-agent-and-probe/ansible && ../../../backend/.venv/bin/ansible-playbook --syntax-check -i inventory.example.ini site.yml rollback.yml && ../../../backend/.venv/bin/ansible-lint --offline site.yml rollback.yml)
+          - (cd infra/pre-req/02-agent-and-probe/ansible && ../../../../backend/.venv/bin/ansible-playbook --syntax-check -i inventory.example.ini site.yml rollback.yml && ../../../../backend/.venv/bin/ansible-lint --offline site.yml rollback.yml)
 
     - step: &frontend
         name: Frontend tests (types, unit, Playwright)
@@ -67,7 +67,7 @@ definitions:
           - |
             pwsh -NoProfile -Command '
               $bad = 0
-              Get-ChildItem -Recurse -Filter *.ps1 deploy | ForEach-Object {
+              Get-ChildItem -Recurse -Filter *.ps1 infra/deploy | ForEach-Object {
                 $errs = $null
                 [System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$null, [ref]$errs) | Out-Null
                 foreach ($e in $errs) { Write-Host "$($_.FullName):$($e.Extent.StartLineNumber): $($e.Message)"; $bad++ }

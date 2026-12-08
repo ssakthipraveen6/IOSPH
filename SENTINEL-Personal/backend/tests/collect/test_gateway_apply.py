@@ -7,7 +7,7 @@ from sentinel.config import Settings
 from sentinel.inventory.loader import InventoryStore
 from sentinel.switches import Switches, SwitchState
 
-INV = Path(__file__).parents[3] / "inventory-example"
+INV = Path(__file__).parents[3] / "fixtures/inventory-example"
 
 
 def _store():

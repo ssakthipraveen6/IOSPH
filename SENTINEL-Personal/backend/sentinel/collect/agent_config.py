@@ -71,6 +71,9 @@ def render_probe_config(
     return json.dumps(payload, indent=2)
 
 
+DEFAULT_MULTILINE_START = r"^(\d{4}-\d{2}-\d{2}|\[\d{4}-\d{2}-\d{2}|\d{2}:\d{2}:\d{2})"
+
+
 def render_agent_config(
     host: str,
     inventory: Inventory,
@@ -83,12 +86,17 @@ def render_agent_config(
     tpl = _TEMPLATES.get_template(template_name)
 
     min_level = "WARN"
-    file_paths: list[str] = []
+    file_paths: list[dict[str, str]] = []
     for rule in app_file.log_rules:
         if rule.source in ("windowseventlog", "journald"):
             min_level = rule.min_level
         elif rule.source.startswith("/") or ":\\" in rule.source:
-            file_paths.append(rule.source)
+            file_paths.append(
+                {
+                    "path": rule.source,
+                    "multiline_start": rule.multiline_start or DEFAULT_MULTILINE_START,
+                }
+            )
 
     from pathlib import Path
     from sentinel.discover.technology import load_technologies_file
@@ -100,13 +108,19 @@ def render_agent_config(
         app_procs = list(tech_rules.get(pack_key, []))
     process_allowlist = sorted({*app_procs, "otelcol", "otelcol.exe", "sentinel-probe", "sentinel-probe.exe"})
 
+    site = (
+        getattr(inventory, "host_site", {}).get(host)
+        or getattr(comp, "site", None)
+        or getattr(app_file, "site", None)
+        or "primary"
+    )
     rendered = tpl.render(
         host=host,
         app=app_file.app,
         component=f"{app_file.app}/{comp.id}",
         # The host's own environment, so its metrics and logs show under the right PROD/STG toggle.
         env=comp.env or app_file.env or getattr(settings, "inventory_default_env", None) or settings.environment,
-        site="primary",
+        site=site,
         min_level=min_level,
         keep_unparsed=getattr(comp, "keep_unparsed", False) or any(r.keep_unparsed for r in app_file.log_rules),
         file_paths=file_paths,

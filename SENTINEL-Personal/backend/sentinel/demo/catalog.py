@@ -15,7 +15,7 @@ from sentinel.stores.metrics import Sample
 DEMO_ENV = "stg_demo"
 
 # Editable sample values: hosts listed here show these CPU / memory / disk numbers in DEMO.
-DEMO_VALUES_FILE = Path(__file__).resolve().parents[3] / "demo" / "sample-metrics-snapshot.json"
+DEMO_VALUES_FILE = Path(__file__).resolve().parents[3] / "fixtures" / "demo" / "sample-metrics-snapshot.json"
 
 
 @lru_cache(maxsize=1)

@@ -42,10 +42,10 @@ def _make_app(tmp_path, **settings_kw):
     inv_dir = tmp_path / "inv"
     (inv_dir / "apps").mkdir(parents=True)
     (inv_dir / "shared.yaml").write_text(
-        (Path(__file__).parents[3] / "inventory-example/shared.yaml").read_text(encoding="utf-8"),
+        (Path(__file__).parents[3] / "fixtures/inventory-example/shared.yaml").read_text(encoding="utf-8"),
         encoding="utf-8",
     )
-    jnk = (Path(__file__).parents[3] / "inventory-example/apps/jenkins.yaml").read_text(encoding="utf-8")
+    jnk = (Path(__file__).parents[3] / "fixtures/inventory-example/apps/jenkins.yaml").read_text(encoding="utf-8")
     if "region:" not in jnk:
         jnk = "region: Asia/Kolkata\n" + jnk
     (inv_dir / "apps" / "jenkins.yaml").write_text(jnk, encoding="utf-8")

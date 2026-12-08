@@ -6,7 +6,7 @@ ROOT = Path(__file__).parents[3]
 
 
 def test_demo_inventory_loads_cleanly_and_has_all_kinds():
-    demo_dir = ROOT / "inventory-demo"
+    demo_dir = ROOT / "fixtures/inventory-demo"
     res = InventoryStore(demo_dir, default_env="stg_demo").reload()
     assert res.errors == []
     inv = res.inventory

@@ -32,8 +32,8 @@ def demo(tmp_path_factory):
         environment="staging",
         environments=["prod", "staging"],
         demo_env=True,
-        inventory_dir=ROOT / "inventory-example",
-        demo_inventory_dir=ROOT / "inventory-demo",
+        inventory_dir=ROOT / "fixtures/inventory-example",
+        demo_inventory_dir=ROOT / "fixtures/inventory-demo",
         database_url=f"sqlite:///{db}",
         ui_dist_dir=db.parent / "no-ui",
         api_metrics_push=False,
@@ -139,7 +139,7 @@ def test_worker_jobs_leave_demo_alerts_and_problems_alone(demo, monkeypatch):
     _, settings = demo
     engine = make_engine(settings.database_url)
     now = datetime.now(timezone.utc)
-    store = InventoryStore(ROOT / "inventory-example")
+    store = InventoryStore(ROOT / "fixtures/inventory-example")
     store.reload()
     ctx = JobContext(
         settings=Settings(smtp_host="relay", oncall_region="UTC", escalation_after_min=1, _env_file=None),

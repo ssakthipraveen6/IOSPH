@@ -54,7 +54,7 @@ def main(argv: list[str] | None = None) -> int:
     ports_p.add_argument("--format", default="md", choices=["md"])
 
     rd_p = sub.add_parser("readiness", help="for each data source: flowing, or why not")
-    rd_p.add_argument("--markdown", action="store_true", help="print a Markdown table (for docs/go-live-checklist.md)")
+    rd_p.add_argument("--markdown", action="store_true", help="print a Markdown table (for docs/rollout/go-live-checklist.md)")
     rd_p.add_argument("--fetch", action="store_true", help="also try to read each secret of a source without data")
 
     doc_p = sub.add_parser("doctor")

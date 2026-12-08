@@ -44,7 +44,7 @@ def test_windows_json_numeric_and_named_states():
 
 def test_upload_posts_with_token_only_when_configured():
     sent = []
-    cfg = ProbeConfig(host="h1", app="jenkins", component="jenkins/controller-1", connections_url="https://s/api/ingest/connections")
+    cfg = ProbeConfig(host="h1", app="jenkins", component="jenkins/controller-1", connections_url="https://s/api/ingest/connections", state_file="")
     ok = upload_connections(cfg, token_fn=lambda c: "tok", post=lambda url, body, headers, timeout: sent.append((url, body, headers)),
                             collect=lambda ports, ips: [{"peer": "10.0.0.8", "port": 1433, "direction": "client", "count": 3}])
     assert ok and sent[0][1]["host"] == "h1" and sent[0][2]["Authorization"] == "Bearer tok"

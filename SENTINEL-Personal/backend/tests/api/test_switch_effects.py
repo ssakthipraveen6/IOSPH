@@ -61,7 +61,7 @@ def test_all_components_off_is_disabled_not_healthy():
     from sentinel.inventory.loader import InventoryStore
     from pathlib import Path
 
-    store = InventoryStore(Path(__file__).parents[3] / "inventory-example", default_env="prod")
+    store = InventoryStore(Path(__file__).parents[3] / "fixtures/inventory-example", default_env="prod")
     store.reload()
     inv = store.everything
     now = datetime.now(timezone.utc)

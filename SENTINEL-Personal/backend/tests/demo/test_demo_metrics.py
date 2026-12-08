@@ -5,7 +5,7 @@ from sentinel.demo.guard import EnvGuardedMetrics
 from sentinel.demo.metrics import DemoMetricsClient
 from sentinel.envscope import current_env
 
-DEMO_INV = Path(__file__).resolve().parents[3] / "inventory-demo"
+DEMO_INV = Path(__file__).resolve().parents[3] / "fixtures/inventory-demo"
 
 
 def test_demo_metrics_client_instant_and_range():

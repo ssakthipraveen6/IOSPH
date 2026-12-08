@@ -48,7 +48,7 @@ def test_chatops_callback_signatures_roles_and_approval_policy(tmp_path: Path, m
     app = create_app(
         Settings(
             database_url=f"sqlite:///{tmp_path / 'chatops.db'}",
-            inventory_dir=str(root / "inventory-example"),
+            inventory_dir=str(root / "fixtures/inventory-example"),
             secrets_file=str(root / "config" / "secrets.yaml"),
             secret_provider="env",
             environment="staging",
@@ -123,7 +123,7 @@ def _app(tmp_path: Path, enabled: bool):
     app = create_app(
         Settings(
             database_url=f"sqlite:///{tmp_path / 'chatops2.db'}",
-            inventory_dir=str(root / "inventory-example"),
+            inventory_dir=str(root / "fixtures/inventory-example"),
             secrets_file=str(root / "config" / "secrets.yaml"),
             secret_provider="env",
             environment="staging",

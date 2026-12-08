@@ -75,8 +75,8 @@ def test_step3_endpoints_series_processes_and_db_queries(tmp_path):
     settings = Settings(
         environment="staging",
         demo_env=True,
-        inventory_dir=ROOT / "inventory-example",
-        demo_inventory_dir=ROOT / "inventory-demo",
+        inventory_dir=ROOT / "fixtures/inventory-example",
+        demo_inventory_dir=ROOT / "fixtures/inventory-demo",
         database_url=f"sqlite:///{db_path}",
         ui_dist_dir=tmp_path / "no-ui",
         series_budget=2000,

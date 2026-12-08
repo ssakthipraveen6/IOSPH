@@ -268,7 +268,7 @@ def create_app(
     load_result = inventory_store.reload()
     app.state.inventory_store = inventory_store
     app.state.inventory_errors = load_result.errors
-    extra_excel = [resolved.excel_dashboards_dir.parent / "excel-dashboards-demo"] if resolved.demo_env else []
+    extra_excel = [resolved.demo_inventory_dir.parent / "excel-dashboards-demo"] if resolved.demo_env else []
     app.state.excel_dash = ExcelDashStore(resolved.excel_dashboards_dir, extra_dirs=extra_excel)
 
     @app.get("/api/ping")

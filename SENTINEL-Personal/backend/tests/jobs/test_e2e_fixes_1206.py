@@ -1,4 +1,4 @@
-"""Regression tests for the 6 Dec 2026 end-to-end findings (docs/e2e-validation-2026-12-06.md)."""
+"""Regression tests for the 6 Dec 2026 end-to-end findings (docs/validation/e2e-validation-2026-12-06.md)."""
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
@@ -18,7 +18,7 @@ NOW = datetime(2026, 12, 6, 12, 0, tzinfo=timezone.utc)
 
 
 def _example_store(tmp_path: Path) -> InventoryStore:
-    example = ROOT / "inventory-example"
+    example = ROOT / "fixtures/inventory-example"
     (tmp_path / "shared.yaml").write_text((example / "shared.yaml").read_text(encoding="utf-8"), encoding="utf-8")
     apps = tmp_path / "apps"
     apps.mkdir()

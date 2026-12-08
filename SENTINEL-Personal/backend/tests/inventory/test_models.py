@@ -5,7 +5,7 @@ from pydantic import ValidationError
 
 from sentinel.inventory.models import AppFile
 
-EXAMPLE = Path(__file__).parents[3] / "inventory-example/apps/jenkins.yaml"
+EXAMPLE = Path(__file__).parents[3] / "fixtures/inventory-example/apps/jenkins.yaml"
 
 
 def test_example_file_parses():

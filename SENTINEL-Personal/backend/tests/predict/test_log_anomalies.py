@@ -22,7 +22,7 @@ ROOT = Path(__file__).parents[3]
 
 
 def test_demo_log_store_counts():
-    store = DemoLogStore(ROOT / "inventory-demo")
+    store = DemoLogStore(ROOT / "fixtures/inventory-demo")
     now = datetime.now(timezone.utc)
     rows = store.counts(LogQuery(start=now - timedelta(hours=1), end=now, app="demo-jenkins"), by=["component"], step_seconds=300)
     assert len(rows) > 0
@@ -32,7 +32,7 @@ def test_demo_log_store_counts():
 def test_log_anomalies_and_new_exception(tmp_path):
     engine = create_engine(f"sqlite:///{tmp_path / 'log_anom.db'}")
     Base.metadata.create_all(engine)
-    inv_store = InventoryStore(ROOT / "inventory-demo", default_env="stg_demo")
+    inv_store = InventoryStore(ROOT / "fixtures/inventory-demo", default_env="stg_demo")
     inv_store.reload()
     now = datetime(2026, 12, 5, 12, 0, tzinfo=timezone.utc)
 
@@ -85,7 +85,7 @@ def test_log_anomalies_and_new_exception(tmp_path):
 
 def test_runway_watch_and_act_levels():
     now = datetime(2026, 12, 5, 12, 0, tzinfo=timezone.utc)
-    inv = InventoryStore(ROOT / "inventory-demo", default_env="stg_demo").reload().inventory
+    inv = InventoryStore(ROOT / "fixtures/inventory-demo", default_env="stg_demo").reload().inventory
     dep = build_dependency_map(inv)
     items = [
         {"host": "demo-jnk-ctl-01", "mount": "/", "metric": "disk_used_pct", "current_pct": 80.0, "slope_pct_per_day": 2.0, "hits_limit_at": (now + timedelta(days=10)).isoformat()},
@@ -98,7 +98,7 @@ def test_runway_watch_and_act_levels():
 
 
 def test_slo_burn_job():
-    inv_store = InventoryStore(ROOT / "inventory-demo", default_env="stg_demo")
+    inv_store = InventoryStore(ROOT / "fixtures/inventory-demo", default_env="stg_demo")
     inv_store.reload()
     now = datetime(2026, 12, 5, 12, 0, tzinfo=timezone.utc)
 

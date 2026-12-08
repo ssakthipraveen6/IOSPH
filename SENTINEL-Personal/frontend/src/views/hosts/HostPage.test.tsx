@@ -82,4 +82,37 @@ describe("HostPage", () => {
     const rows = await screen.findAllByTestId("disk-row");
     expect(rows[0]).toHaveTextContent("/mnt/d5");
   });
+
+  it("shows overall CPU note without single-bar per-core chart when cpu_per_core is null", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            host: "bb-emea-01",
+            os: "Linux",
+            cpu_pct: 24.5,
+            cpu_per_core: null,
+            disks: [],
+            top_processes: [],
+            services_down: [],
+            logs: [],
+            fix_actions: [],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        )
+      )
+    );
+
+    render(
+      <MemoryRouter initialEntries={["/hosts/bb-emea-01"]}>
+        <Routes>
+          <Route path="/hosts/:host" element={<HostPage />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText(/Per-core figures are not sent by the agent/i)).toBeInTheDocument();
+    expect(screen.queryByTestId("cpu-strip")).not.toBeInTheDocument();
+  });
 });

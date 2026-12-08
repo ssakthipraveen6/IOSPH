@@ -8,7 +8,7 @@ from tests.conftest import copy_example_hosts
 
 
 def _inv(tmp_path: Path):
-    example_dir = Path(__file__).parents[2] / "inventory-example"
+    example_dir = Path(__file__).parents[2] / "fixtures/inventory-example"
     (tmp_path / "shared.yaml").write_text((example_dir / "shared.yaml").read_text(encoding="utf-8"), encoding="utf-8")
     apps = tmp_path / "apps"
     apps.mkdir(parents=True, exist_ok=True)

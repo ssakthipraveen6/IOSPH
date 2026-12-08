@@ -12,6 +12,12 @@ class ActionNotAllowed(PermissionError):
     """Raised when a fix action is not in YAML, not approved, or script path is invalid."""
 
 
+def jenkins_job_path(target: str) -> str:
+    """Turn a Jenkins folder/job target like ``ops/clear-workspace`` into ``job/ops/job/clear-workspace``."""
+    parts = [seg for seg in target.strip("/").split("/") if seg and seg != "job"]
+    return "/".join(f"job/{seg}" for seg in parts)
+
+
 def resolve_script(inventory_dir: Path, target: str) -> Path:
     """Resolve an allow-listed script strictly inside inventory_dir/actions/."""
     actions_root = (inventory_dir / "actions").resolve()
@@ -42,8 +48,9 @@ class JenkinsExecutor:
 
     def execute(self, action: FixAction, host: str, req_id: str) -> tuple[str, str]:
         start = self._clock()
+        job_path = jenkins_job_path(action.target)
         resp = self._http.post(
-            f"{self.base_url}/job/{action.target}/buildWithParameters",
+            f"{self.base_url}/{job_path}/buildWithParameters",
             params={"SENTINEL_HOST": host, "SENTINEL_REQUEST": req_id},
         )
         resp.raise_for_status()
@@ -62,9 +69,9 @@ class JenkinsExecutor:
         while True:
             if (self._clock() - start) > self.timeout_s:
                 return "timed_out", ""
-            b = self._http.get(f"{self.base_url}/job/{action.target}/{build_num}/api/json").json()
+            b = self._http.get(f"{self.base_url}/{job_path}/{build_num}/api/json").json()
             if not b.get("building", False):
-                console = self._http.get(f"{self.base_url}/job/{action.target}/{build_num}/consoleText").text
+                console = self._http.get(f"{self.base_url}/{job_path}/{build_num}/consoleText").text
                 tail = "\n".join(console.splitlines()[-200:])
                 state = "done" if b.get("result") == "SUCCESS" else "failed"
                 return state, tail

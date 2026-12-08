@@ -4,7 +4,7 @@ import re
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).parents[2]
-WIN = ROOT / "pre-req" / "01-windows-services"
+WIN = ROOT / "infra" / "pre-req" / "01-windows-services"
 
 
 def _install() -> str:
@@ -25,7 +25,7 @@ def test_every_service_has_a_winsw_xml_that_runs_the_launcher():
 
 
 def test_bundle_provides_every_binary_the_installer_needs():
-    bundle = (ROOT / "deploy" / "build-bundle.ps1").read_text(encoding="utf-8")
+    bundle = (ROOT / "infra" / "deploy" / "build-bundle.ps1").read_text(encoding="utf-8")
     for exe in ("otelcol-contrib.exe", "victoria-metrics-prod.exe", "vmbackup-prod.exe", "WinSW-x64.exe"):
         assert f"bin\\{exe}" in _install()
         assert exe in bundle
@@ -47,7 +47,7 @@ def test_restart_command_matches_the_gateway_service_id():
 def test_pinned_downloads_have_checksums():
     import json
 
-    v = json.loads((ROOT / "deploy" / "versions.json").read_text())
+    v = json.loads((ROOT / "infra" / "deploy" / "versions.json").read_text())
     names = [f"otelcol-contrib_{v['otelcol_contrib']}_windows_amd64.tar.gz",
              f"otelcol-contrib_{v['otelcol_contrib']}_linux_amd64.rpm", "WinSW-x64.exe",
              f"victoria-metrics-windows-amd64-{v['victoriametrics']}.zip",

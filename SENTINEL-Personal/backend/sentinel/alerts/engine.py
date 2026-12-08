@@ -1,6 +1,7 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+import logging
 from typing import Any, Literal
 import uuid
 
@@ -12,6 +13,9 @@ from sentinel.alerts.rules import AlertRule
 from sentinel.db import Base, UtcDateTime
 from sentinel.maintenance import MaintenanceWindow, is_in_maintenance
 from sentinel.stores.metrics import StoreUnavailable
+
+logger = logging.getLogger(__name__)
+UNKNOWN = object()
 
 
 @dataclass
@@ -104,6 +108,8 @@ class AlertEngine:
         self.switches = switches
         self._states: dict[tuple[str, str], _RuleState] = {}
         self._detected_sources: dict[str, set[tuple[str, str]]] = {}
+        self.last_unknown_count: int = 0
+        self.last_all_held: bool = False
 
     def _rule_enabled(self, rule: AlertRule) -> bool:
         if self.switches is None:
@@ -126,7 +132,7 @@ class AlertEngine:
             if st.phase in ("firing", "resolving") and st.alert is not None
         ]
 
-    def _eval_rule_condition(self, rule: AlertRule, firing_rule_ids: set[str]) -> tuple[bool, float | None]:
+    def _eval_rule_condition(self, rule: AlertRule, firing_rule_ids: set[str]) -> tuple[bool | object, float | None]:
         if rule.kind == "composite":
             ok = bool(rule.all_of) and all(rid in firing_rule_ids for rid in rule.all_of)
             return ok, 1.0 if ok else 0.0
@@ -137,7 +143,7 @@ class AlertEngine:
         try:
             samples = self.metrics.instant(rule.query)
         except StoreUnavailable:
-            samples = []
+            return UNKNOWN, None
 
         if rule.kind == "absence":
             return (len(samples) == 0), None
@@ -179,8 +185,19 @@ class AlertEngine:
         non_composite = [r for r in active_rules if r.kind != "composite"]
         composite = [r for r in active_rules if r.kind == "composite"]
 
+        metric_rules = 0
+        unknown_count = 0
         for rule in non_composite:
-            self._step_rule(rule, now, windows, set())
+            is_unknown = self._step_rule(rule, now, windows, set())
+            if rule.kind != "log":
+                metric_rules += 1
+                if is_unknown:
+                    unknown_count += 1
+
+        self.last_unknown_count = unknown_count
+        self.last_all_held = metric_rules > 0 and unknown_count == metric_rules
+        if self.last_all_held:
+            logger.warning("metrics store unavailable, alert states held (%d rules)", unknown_count)
 
         firing_ids = {a.rule_id for a in self.firing_alerts()}
         for rule in composite:
@@ -192,12 +209,14 @@ class AlertEngine:
         now: datetime,
         windows: list[MaintenanceWindow],
         firing_ids: set[str],
-    ) -> None:
+    ) -> bool:
         shared_id = rule.scope.get("shared")
         comp_id = rule.scope.get("component") or rule.scope.get("app") or (f"shared/{shared_id}" if shared_id else "global")
         key = (rule.id, comp_id)
         st = self._states.setdefault(key, _RuleState())
         cond, val = self._eval_rule_condition(rule, firing_ids)
+        if cond is UNKNOWN:
+            return True
 
         in_maint = is_in_maintenance(comp_id, windows)
 
@@ -226,6 +245,7 @@ class AlertEngine:
                 st.resolving_since = None
             else:
                 self._maybe_resolve(st, rule.notify, now, in_maint)
+        return False
 
     def _maybe_resolve(
         self,

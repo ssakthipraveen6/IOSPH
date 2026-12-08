@@ -10,7 +10,7 @@ from tests.conftest import copy_example_hosts
 
 @pytest.fixture
 def inv(tmp_path):
-    example_dir = Path(__file__).parents[3] / "inventory-example"
+    example_dir = Path(__file__).parents[3] / "fixtures/inventory-example"
     (tmp_path / "shared.yaml").write_text((example_dir / "shared.yaml").read_text(encoding="utf-8"), encoding="utf-8")
     apps_dir = tmp_path / "apps"
     apps_dir.mkdir(parents=True, exist_ok=True)
@@ -105,7 +105,7 @@ def test_probe_data_reaches_the_pipelines_and_every_host_gets_probe_json(tmp_pat
     from sentinel.config import Settings as _S
     from sentinel.inventory.loader import InventoryStore as _IS
 
-    store = _IS(_P(__file__).parents[3] / "inventory-example")
+    store = _IS(_P(__file__).parents[3] / "fixtures/inventory-example")
     store.reload()
     host = next(h for c in store.current.apps["jenkins"].components for h in c.hosts)
     settings = _S(environment="staging", ntp_server="ntp.example.internal", ccp_url="https://ccp", agent_ccp_app_id="SENT", agent_ccp_safe="S")

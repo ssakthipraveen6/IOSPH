@@ -10,7 +10,7 @@ from tests.conftest import copy_example_hosts
 
 @pytest.fixture
 def inv(tmp_path):
-    example_dir = Path(__file__).parents[3] / "inventory-example"
+    example_dir = Path(__file__).parents[3] / "fixtures/inventory-example"
     (tmp_path / "shared.yaml").write_text((example_dir / "shared.yaml").read_text(encoding="utf-8"), encoding="utf-8")
     apps_dir = tmp_path / "apps"
     apps_dir.mkdir(parents=True, exist_ok=True)

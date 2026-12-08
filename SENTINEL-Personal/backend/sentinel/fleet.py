@@ -118,7 +118,13 @@ def compute_fleet_states(
             for s in res["last_seen"]:
                 h = s.labels.get("host_name") or s.labels.get("host")
                 if h:
-                    ts = datetime.fromtimestamp(s.value, tz=timezone.utc) if s.value > 1e9 else s.at
+                    ts = s.at
+                    if s.value > 1e9:
+                        try:
+                            raw_ts = s.value / 1000.0 if s.value > 1e11 else s.value
+                            ts = datetime.fromtimestamp(raw_ts, tz=timezone.utc)
+                        except (OSError, OverflowError, ValueError):
+                            ts = s.at
                     last_seen_map[h] = ts
         if not isinstance(res["uptime"], StoreUnavailable):
             for s in res["uptime"]:

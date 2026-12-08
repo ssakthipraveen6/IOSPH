@@ -16,7 +16,7 @@ from sentinel.itsm.models import ChangeRow
 from sentinel.main import create_app
 from tests.conftest import copy_example_hosts
 
-EXAMPLE = Path(__file__).parents[3] / "inventory-example"
+EXAMPLE = Path(__file__).parents[3] / "fixtures/inventory-example"
 
 
 class _FakeDir:

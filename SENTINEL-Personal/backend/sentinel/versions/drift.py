@@ -76,7 +76,7 @@ def drift(items: list[VersionItem], targets: list[TargetVersion]) -> list[DriftF
 
 
 def load_eol_table(path: Path | None = None) -> dict[str, dict[str, date]]:
-    p = path or (Path(__file__).resolve().parents[3] / "versions" / "eol.yaml")
+    p = path or (Path(__file__).resolve().parents[3] / "inventory" / "versions" / "eol.yaml")
     if not p.exists():
         return {}
     raw = yaml.safe_load(p.read_text(encoding="utf-8")) or {}

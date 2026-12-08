@@ -9,7 +9,7 @@ ROOT = Path(__file__).parents[3]
 
 
 def test_demo_log_store_filters_and_volume_match():
-    store = DemoLogStore(ROOT / "inventory-demo")
+    store = DemoLogStore(ROOT / "fixtures/inventory-demo")
     now = datetime.now(timezone.utc)
     q = LogQuery(start=now - timedelta(hours=1), end=now, app="demo-jenkins", limit=10000)
     lines = store.search(q)
@@ -43,7 +43,7 @@ def test_env_routed_log_store_keeps_prod_away_from_demo():
             return {}
 
     real = _Real()
-    demo = DemoLogStore(ROOT / "inventory-demo")
+    demo = DemoLogStore(ROOT / "fixtures/inventory-demo")
     routed = EnvRoutedLogStore(real, demo)
     now = datetime.now(timezone.utc)
     q = LogQuery(start=now - timedelta(hours=1), end=now, limit=10)

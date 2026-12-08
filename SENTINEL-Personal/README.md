@@ -125,7 +125,7 @@ Long server lists live next to it in `hosts/<app>.ini`, an Ansible-style file wi
 
 Shared infrastructure lives in `shared.yaml`: LDAP, SSO, shared Kubernetes clusters, Avi controllers and NAS filers.
 
-The team keeps these files in Git and reviews changes through pull requests. SENTINEL reloads them every minute, or when you click **Reload now** on the Inventory page. See `inventory-example/` and `docs/inventory.md`.
+The team keeps these files in Git and reviews changes through pull requests. SENTINEL reloads them every minute, or when you click **Reload now** on the Inventory page. See `inventory/` (`fixtures/inventory-example/`) and `docs/guides/inventory.md`.
 
 ### High availability
 
@@ -151,7 +151,7 @@ The team keeps these files in Git and reviews changes through pull requests. SEN
 | `docs/` | Runbook, inventory guide, Excel dashboards guide, go-live checklist |
 | `versions/` | End-of-life dates used by the Security & EOL view |
 
-A plain-language guide to every folder, file and function is in **[Details.md](Details.md)**.
+A plain-language guide to every folder, file and function is in **[Details.md](docs/architecture/Details.md)** (see [docs/README.md](docs/README.md) for all doc folders).
 
 ---
 
@@ -191,5 +191,5 @@ cd frontend; npx playwright test --trace off  # starts its own API and dev serve
 
 ## Deploy
 
-- **Production install and upgrade:** `deploy/README.md`, [docs/RUNBOOK.md](docs/RUNBOOK.md), [docs/production-readiness-map.md](docs/production-readiness-map.md), [docs/views-and-files-map.md](docs/views-and-files-map.md), [docs/cli-debug-guide.md](docs/cli-debug-guide.md), and `pre-req/`.
-- **Steps still left before go-live:** [docs/go-live-checklist.md](docs/go-live-checklist.md).
+- **Production install and upgrade:** `infra/deploy/README.md`, [docs/rollout/RUNBOOK.md](docs/rollout/RUNBOOK.md), [docs/rollout/production-readiness-map.md](docs/rollout/production-readiness-map.md), [docs/rollout/easy-win-prod-stg-guide.md](docs/rollout/easy-win-prod-stg-guide.md), [docs/architecture/views-and-files-map.md](docs/architecture/views-and-files-map.md), [docs/rollout/cli-debug-guide.md](docs/rollout/cli-debug-guide.md), and `infra/pre-req/`.
+- **Steps still left before go-live:** [docs/rollout/go-live-checklist.md](docs/rollout/go-live-checklist.md).

@@ -1,6 +1,6 @@
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -61,6 +61,21 @@ def save_schedules(
     session: Session = Depends(get_session),
 ) -> dict:
     payload = [s.model_dump() for s in body.schedules]
+    seen: set[tuple[str, int, int, int, str]] = set()
+    for item in payload:
+        sig = (
+            str(item["kind"]),
+            int(item["day"]),
+            int(item["hour"]),
+            int(item["minute"]),
+            str(item["timezone"]).strip(),
+        )
+        if sig in seen:
+            raise HTTPException(
+                status_code=409,
+                detail="Duplicate schedule: a schedule with the same kind, day, hour, minute and time zone already exists",
+            )
+        seen.add(sig)
     row = session.scalars(select(SettingRow).where(SettingRow.section == "report_schedules")).first()
     if row is None:
         row = SettingRow(section="report_schedules", data={"schedules": payload})

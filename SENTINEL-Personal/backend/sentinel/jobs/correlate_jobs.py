@@ -1,5 +1,5 @@
 """Correlation and ServiceNow jobs: problems, incident requests and change sync."""
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 import logging
 import uuid
 
@@ -378,9 +378,21 @@ def _sync_changes(ctx: JobContext) -> None:
         | {c.snow_ci for c in ctx.inventory_store.current.components.values() if c.snow_ci}
         | {x.snow_ci for x in ctx.inventory_store.current.shared.values() if getattr(x, "snow_ci", None)}
     )
-    items = snow.changes(cis, ctx.now - timedelta(days=7), ctx.now + timedelta(days=7))
+    from sentinel.settings_store import SettingRow
+    from sqlalchemy import select
     from sqlalchemy.orm import Session
 
+    with Session(ctx.engine) as s:
+        sync_row = s.scalars(select(SettingRow).where(SettingRow.section == "snow.changes.last_sync")).first()
+        has_rows = s.scalars(select(ChangeRow.number).limit(1)).first() is not None
+        last_at_str = (sync_row.data or {}).get("at") if sync_row else None
+        if last_at_str and has_rows:
+            last_dt = datetime.fromisoformat(last_at_str)
+            start = (last_dt if last_dt.tzinfo else last_dt.replace(tzinfo=timezone.utc)) - timedelta(minutes=10)
+        else:
+            start = ctx.now - timedelta(days=90)
+
+    items = snow.changes(cis, start, ctx.now + timedelta(days=7))
     with Session(ctx.engine) as s:
         for ch in items:
             row = s.get(ChangeRow, ch.number)
@@ -399,10 +411,19 @@ def _sync_changes(ctx: JobContext) -> None:
                     )
                 )
             else:
+                row.ci = ch.ci
+                row.short_description = ch.short_description
                 row.state = ch.state
+                row.planned_start = ch.planned_start
+                row.planned_end = ch.planned_end
                 row.actual_start = ch.actual_start
                 row.actual_end = ch.actual_end
                 row.closed_at = ch.closed_at
+        sync_row = s.scalars(select(SettingRow).where(SettingRow.section == "snow.changes.last_sync")).first()
+        if sync_row is None:
+            s.add(SettingRow(section="snow.changes.last_sync", data={"at": ctx.now.isoformat()}))
+        else:
+            sync_row.data = {"at": ctx.now.isoformat()}
         s.commit()
 
 def _missed_detections(ctx: JobContext) -> None:

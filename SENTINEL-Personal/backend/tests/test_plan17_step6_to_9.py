@@ -30,7 +30,7 @@ class _FakeDir:
 
 
 def test_action_templates_expand_and_reject_unsafe():
-    tpls = load_action_templates(ROOT / "inventory-example" / "action-templates.yaml")
+    tpls = load_action_templates(ROOT / "fixtures/inventory-example" / "action-templates.yaml")
     res = expand_template("restart_systemd_unit", {"unit": "jenkins.service"}, tpls)
     assert res["type"] == "ssh"
     assert res["target"] == "restart_systemd.sh jenkins.service"
@@ -90,8 +90,8 @@ def test_step6_to_8_endpoints(tmp_path):
     settings = Settings(
         environment="staging",
         demo_env=True,
-        inventory_dir=ROOT / "inventory-example",
-        demo_inventory_dir=ROOT / "inventory-demo",
+        inventory_dir=ROOT / "fixtures/inventory-example",
+        demo_inventory_dir=ROOT / "fixtures/inventory-demo",
         database_url=f"sqlite:///{db_path}",
         ui_dist_dir=tmp_path / "no-ui",
         api_metrics_push=False,

@@ -24,9 +24,9 @@ def _client(tmp_path: Path, metrics=None) -> tuple[TestClient, object]:
     app = create_app(
         Settings(
             database_url=f"sqlite:///{tmp_path / 'sc.db'}",
-            inventory_dir=str(root / "inventory-example"),
+            inventory_dir=str(root / "fixtures/inventory-example"),
             demo_env=True,
-            demo_inventory_dir=str(root / "inventory-demo"),
+            demo_inventory_dir=str(root / "fixtures/inventory-demo"),
             environment="staging",
             environments=["prod", "staging"],
             session_secret="test-secret-key-at-least-32-bytes-long",
