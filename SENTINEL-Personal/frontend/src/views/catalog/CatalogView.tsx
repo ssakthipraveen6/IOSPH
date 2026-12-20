@@ -158,11 +158,15 @@ export function CatalogView() {
   const needsAttention = useMemo(() => {
     const rank: Record<HealthStatus, number> = {
       critical: 0,
-      warning: 1,
-      no_data: 2,
-      maintenance: 3,
-      healthy: 4,
-      disabled: 5,
+      unreachable: 1,
+      stale: 2,
+      degraded: 3,
+      warning: 3,
+      unknown: 4,
+      no_data: 4,
+      maintenance: 5,
+      healthy: 6,
+      disabled: 7,
     };
     return [...allComponents]
       .filter((c) => c.status === "critical" || c.status === "warning")

@@ -5,6 +5,7 @@ import { KpiStrip } from "../../shared/KpiStrip";
 import { StatusPill, type HealthStatus } from "../../shared/StatusPill";
 import { useApi } from "../../shared/useApi";
 import { ViewFrame } from "../../shared/ViewFrame";
+import { formatTime } from "../../shared/time";
 
 interface CheckRow extends Record<string, unknown> {
   id: string;
@@ -15,6 +16,7 @@ interface CheckRow extends Record<string, unknown> {
   duration_ms: number | null;
   message: string | null;
   last_run: string | null;
+  down_kind?: string | null;
 }
 
 interface JourneyFailure extends Record<string, unknown> {
@@ -111,7 +113,7 @@ export function HealthChecksView() {
                 columns={[
                   { key: "id", label: "Check" },
                   { key: "kind", label: "Kind" },
-                  { key: "status", label: "Status", render: (r) => <StatusPill status={r.status} /> },
+                  { key: "status", label: "Status", render: (r) => <StatusPill status={r.status} downKind={r.down_kind} /> },
                   {
                     key: "probe_signal",
                     label: "Probe",
@@ -167,7 +169,7 @@ export function HealthChecksView() {
               columns={[
                 { key: "journey", label: "Journey" },
                 { key: "up", label: "Last run", render: (r) => <StatusPill status={r.up ? "healthy" : "critical"} /> },
-                { key: "at", label: "When", render: (r) => (r.at ? new Date(r.at).toLocaleString() : "") },
+                { key: "at", label: "When", render: (r) => (r.at ? formatTime(r.at, "short") : "") },
                 {
                   key: "duration_ms",
                   label: "Time (ms)",

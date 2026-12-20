@@ -5,6 +5,7 @@ import { Tile } from "../../shared/Tile";
 import { useApi } from "../../shared/useApi";
 import { ViewFrame } from "../../shared/ViewFrame";
 import { ms, TRACE_SOURCES, type SpanRow, type TraceDetail, type TraceSummary } from "./types";
+import { formatTime } from "../../shared/time";
 
 function depthOf(spans: SpanRow[]): Record<string, number> {
   const byId = Object.fromEntries(spans.map((s) => [s.span_id, s]));
@@ -127,7 +128,7 @@ export function TracesView() {
         >
           {(d) => (
             <DataTable
-              rows={d.traces.map((t) => ({ ...t, when: new Date(t.started_at).toLocaleTimeString(), took: ms(t.duration_ms), status: t.error ? "error" : "ok" }))}
+              rows={d.traces.map((t) => ({ ...t, when: formatTime(t.started_at, "time"), took: ms(t.duration_ms), status: t.error ? "error" : "ok" }))}
               columns={[
                 { key: "when", label: "Time" },
                 { key: "service", label: "Service" },

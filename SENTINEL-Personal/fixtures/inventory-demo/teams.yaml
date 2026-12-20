@@ -1,0 +1,22 @@
+schema: 2
+teams:
+  - id: devops-platform
+    name: DevOps Platform
+    emails: ["devops-platform@example.invalid"]
+    oncall_rota: "devops-oncall@example.invalid"
+    runbook: "https://runbooks.example.invalid/devops-platform"
+  - id: scm-team
+    name: Source Control Management
+    emails: ["scm-team@example.invalid"]
+    oncall_rota: "scm-oncall@example.invalid"
+    runbook: "https://runbooks.example.invalid/scm"
+  - id: netops
+    name: Network Operations
+    emails: ["netops@example.invalid"]
+    oncall_rota: "netops-oncall@example.invalid"
+    runbook: "https://runbooks.example.invalid/netops"
+  - id: security-ops
+    name: Security Tooling Ops
+    emails: ["secops@example.invalid"]
+    oncall_rota: "secops-oncall@example.invalid"
+    runbook: "https://runbooks.example.invalid/secops"

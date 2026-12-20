@@ -4,7 +4,7 @@ import { DataTable } from "../../shared/DataTable";
 import { Donut } from "../../shared/Donut";
 import { EmptyState } from "../../shared/EmptyState";
 import { EntityLink } from "../../shared/EntityLink";
-import { KpiStrip } from "../../shared/KpiStrip";
+import { KpiStrip, KpiStripSkeleton } from "../../shared/KpiStrip";
 import { StatusPill } from "../../shared/StatusPill";
 import { upToStatus } from "../../shared/status";
 import { useApi } from "../../shared/useApi";
@@ -50,6 +50,7 @@ export function StorageView() {
       degraded={degraded}
       degradedWhat="metrics store"
     >
+      {loading && !data && <KpiStripSkeleton count={4} />}
       {rows.length > 0 && (
         <KpiStrip
           items={[

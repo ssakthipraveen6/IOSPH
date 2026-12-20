@@ -323,6 +323,7 @@ def correlate(
     nas_slow_shared: set[str] | None = None,
     k8s_events: list[dict[str, Any]] | None = None,
     ldap_slow_shared: set[str] | None = None,
+    sso_slow_shared: set[str] | None = None,
     dep_map: DependencyMap | None = None,
     settings: CorrelationSettings | None = None,
     anomalies: list[Any] | None = None,
@@ -372,6 +373,11 @@ def correlate(
     if _rule_on(switches, "ldap_shared") and ldap_slow_shared:
         for sid in sorted(ldap_slow_shared):
             _claim(sid, cfg.shared_min_apps, "network", lambda n: f"LDAP latency elevated across {n} apps")
+
+    # Shared SSO slow while several dependent apps degrade.
+    if _rule_on(switches, "sso_shared") and sso_slow_shared:
+        for sid in sorted(sso_slow_shared):
+            _claim(sid, cfg.shared_min_apps, "network", lambda n: f"SSO slow across {n} apps")
 
     # Kubernetes FailedMount / ProvisioningFailed pointing at a shared NAS.
     if _rule_on(switches, "k8s_volume_mount") and k8s_events:

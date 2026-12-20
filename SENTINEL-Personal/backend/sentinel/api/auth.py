@@ -118,6 +118,14 @@ def login(
             content={"error": "You are not in a SENTINEL group."},
         )
 
+    if getattr(settings, "admin_requires_sso", False) and role in (Role.admin, Role.manager):
+        # Final plan E4: admins and managers sign in only through SSO (MFA is enforced there).
+        record(session, body.username, "auth.login_failed", body.username, {"reason": "sso_required", "role": str(role)})
+        return JSONResponse(
+            status_code=403,
+            content={"error": "Admins and managers sign in with SSO. Use the SSO button."},
+        )
+
     session.execute(delete(LoginFailureRow).where(LoginFailureRow.username == body.username))
     session.commit()
 

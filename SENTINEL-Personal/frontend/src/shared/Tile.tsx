@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { EmptyState } from "./EmptyState";
+import { termHeadingProps } from "./glossary";
 import { Skeleton } from "./Skeleton";
 import type { ApiState } from "./useApi";
 
@@ -102,7 +103,9 @@ export function Tile<T>({
       }}
     >
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-        <h3 style={{ margin: 0, fontSize: 14 }}>{title}</h3>
+        <h3 title={termHeadingProps(title).title} style={{ margin: 0, fontSize: 14, ...termHeadingProps(title).style }}>
+          {title}
+        </h3>
         {actions && <div style={{ display: "flex", gap: 6, alignItems: "center" }}>{actions}</div>}
       </div>
       <div style={{ flex: 1 }}>{body}</div>

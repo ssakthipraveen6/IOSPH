@@ -50,7 +50,7 @@ def get_risks(
         unavailable.append("runway")
     try:
         lic = licence_data(request, session)
-        items += R.expiry_risks(lic["licences"], lic["certificates"], dep_map)
+        items += R.expiry_risks(lic["licences"], lic["certificates"], dep_map, lic.get("credentials") or [])
     except Exception:  # noqa: BLE001
         logger.exception("risks: licences failed")
         unavailable.append("expiry")

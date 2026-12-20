@@ -50,3 +50,6 @@ include = ["sentinel*"]
 pythonpath = ["."]
 addopts = ["--import-mode=importlib"]
 cache_dir = ".venv/.pytest_cache"
+markers = [
+  "slow: long-running load tests (run with SENTINEL_RUN_SLOW_EXCEL=1)",
+]

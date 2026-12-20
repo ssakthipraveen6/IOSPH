@@ -1,6 +1,7 @@
 import { EmptyState } from "../../shared/EmptyState";
 import { EntityLink } from "../../shared/EntityLink";
 import { useApi } from "../../shared/useApi";
+import { labelFor } from "../../shared/labels";
 
 interface SimilarItem {
   id: string;
@@ -37,7 +38,7 @@ export function SimilarIncidents({ problemId, onOpen }: { problemId: string; onO
           on <EntityLink kind="component" id={i.root} /> ({i.layer}), {i.started_at.slice(0, 10)}. Match {Math.round(i.score * 100)}%:{" "}
           {i.why || "similar pattern"}.
           {i.likely_change && <> Likely change: {i.likely_change}.</>}
-          {i.verdict && <> Verdict: {i.verdict}.</>}
+          {i.verdict && <> Verdict: {labelFor("verdict", i.verdict)}.</>}
         </div>
       ))}
     </section>

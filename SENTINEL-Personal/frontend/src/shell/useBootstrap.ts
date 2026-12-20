@@ -24,6 +24,11 @@ export interface BootstrapData {
   views_off_detail: Record<string, ViewOffDetail>;
   active_maintenance?: ActiveMaintenanceItem[];
   maintenance_notice?: string | null;
+  /** SENTINEL_UI_TIME_ZONE, e.g. "Asia/Kolkata". */
+  time_zone?: string;
+  /** Agents online tile turns amber / red below these percentages. */
+  agents_warn_pct?: number;
+  agents_crit_pct?: number;
 }
 
 export function useBootstrap(enabled = true) {

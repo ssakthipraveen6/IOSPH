@@ -33,7 +33,7 @@ from sentinel.itsm.models import ChangeRow
 from sentinel.maintenance import MaintenanceWindowRow
 from sentinel.oncall.rota import OncallShiftRow
 from sentinel.packs.facts import PackFactRow
-from sentinel.predict.store import BaselineRow, LogPatternRow
+from sentinel.predict.store import AnomalyRow, BaselineRow, LogPatternRow
 from sentinel.security.scan import CveFindingRow
 
 
@@ -66,6 +66,7 @@ def purge_demo(settings: Settings, delete_metrics: bool = False) -> dict[str, in
             ("host_changes", HostChangeRow, HostChangeRow.host.like("demo-%")),
             ("agents", AgentRow, AgentRow.host.like("demo-%")),
             ("baselines", BaselineRow, BaselineRow.id.like("demo-%")),
+            ("anomalies", AnomalyRow, AnomalyRow.id.like("demo-%")),
             ("log_patterns", LogPatternRow, LogPatternRow.id.like("demo-%")),
             ("audit_events", AuditEvent, AuditEvent.actor == "demo-seed"),
             ("dashboards", DashboardRow, DashboardRow.id.like("demo-%")),
@@ -245,6 +246,14 @@ def seed_demo(settings: Settings, reset: bool = False) -> dict[str, int]:
             PackFactRow(app="demo-jenkins", kind="version", key="demo-jnk-ctl-01", value="2.452.1", detail_json=json.dumps({"expected": "2.452.1"})),
             PackFactRow(app="demo-jenkins", kind="version", key="demo-jnk-ctl-02", value="2.440.3", detail_json=json.dumps({"expected": "2.452.1", "drift": True})),
             PackFactRow(app="demo-artifactory", kind="licence", key="artifactory-enterprise", value="25", detail_json=json.dumps({"expires_days": 25, "seats_used": 180, "seats_total": 250})),
+            # One licence per demo product app (sample values), so every app shows on Certificates & licences.
+            PackFactRow(app="demo-jenkins", kind="licence", key="cloudbees-ci", value="12", detail_json=json.dumps({"expires_days": 12, "seats_used": 410, "seats_total": 500})),
+            PackFactRow(app="demo-bitbucket", kind="licence", key="bitbucket-data-center", value="64", detail_json=json.dumps({"expires_days": 64, "seats_used": 2650, "seats_total": 3000})),
+            PackFactRow(app="demo-sonarqube", kind="licence", key="sonarqube-enterprise", value="140", detail_json=json.dumps({"expires_days": 140})),
+            PackFactRow(app="demo-teamcity", kind="licence", key="teamcity-enterprise", value="5", detail_json=json.dumps({"expires_days": 5, "seats_used": 95, "seats_total": 100})),
+            PackFactRow(app="demo-fortify", kind="licence", key="fortify-ssc", value="210", detail_json=json.dumps({"expires_days": 210})),
+            PackFactRow(app="demo-nexusiq", kind="licence", key="nexus-iq-server", value="33", detail_json=json.dumps({"expires_days": 33})),
+            PackFactRow(app="demo-github", kind="licence", key="github-enterprise-server", value="300", detail_json=json.dumps({"expires_days": 300, "seats_used": 2900, "seats_total": 3200})),
             PackFactRow(app="demo-jenkins", kind="cert", key="demo-jenkins.invalid", value="9", detail_json=json.dumps({"days_left": 9})),
             PackFactRow(app="demo-jenkins", kind="count", key="controllers", value="3", detail_json=json.dumps({"label": "Controllers"})),
             PackFactRow(app="demo-bitbucket", kind="count", key="repositories", value="420", detail_json=json.dumps({"label": "Repositories"})),
@@ -312,6 +321,39 @@ def seed_demo(settings: Settings, reset: bool = False) -> dict[str, int]:
             )
         counts["agents"] = len(all_hosts)
         s.flush()
+
+        # 12a. Anomalies: one per family, open and closed, every confidence (Anomalies view).
+        # The worker's anomaly jobs skip demo-* rows (never closed or turned into alerts).
+        anomalies = [
+            ("demo-anom-1", "demo-jenkins", "pack.queue_length", "slowness", "app", "demo-jenkins", "spike", 40, None, 6.8, "high",
+             "Build queue 3.9x longer than usual for this hour"),
+            ("demo-anom-2", "demo-artifactory", "host.disk", "resource", "host", "demo-art-db-01", "creep", 300, None, 4.1, "medium",
+             "Disk use rising steadily; full in about 6 days at this rate"),
+            ("demo-anom-3", "demo-jenkins", "logs.pattern", "logs", "component", "demo-jenkins/controller-1", "cold_start", 25, None, 5.2, "high",
+             "New exception: OutOfMemoryError (3 in 10 min, usually 0)"),
+            ("demo-anom-4", "demo-sonarqube", "url.total_time", "slowness", "url", "demo-sonarqube/url", "shift", 90, None, 3.4, "medium",
+             "Response time moved from ~90 ms to ~400 ms and stayed there"),
+            ("demo-anom-5", "demo-bitbucket", "logs.errors", "logs", "component", "demo-bitbucket/app", "spike", 15, None, 2.9, "low",
+             "Error lines 2.1x the usual count"),
+            ("demo-anom-6", "demo-jenkins", "avi.error_pct", "errors", "avi_vs", "demo-jenkins/vip", "spike", 55, None, 4.6, "high",
+             "VIP error responses 6% (usually below 0.5%)"),
+            ("demo-anom-7", "demo-teamcity", "host.mem", "resource", "host", "demo-tc-srv-01", "spike", 600, 540, 3.1, "medium",
+             "Memory jumped to 94% during the agent upgrade; back to normal"),
+            ("demo-anom-8", "demo-fortify", "logs.volume", "logs", "component", "demo-fortify/ssc", "silence", 900, 860, 3.0, "medium",
+             "No log lines for 40 minutes (usually ~200 per 10 min)"),
+        ]
+        for aid, app_id, sig, fam, ekind, ent, det, started_min, ended_min, score, conf, msg in anomalies:
+            s.merge(AnomalyRow(
+                id=aid, app=app_id, signal=sig, family=fam, entity_kind=ekind, entity=ent, detector=det,
+                started=now - timedelta(minutes=started_min),
+                last_seen=now - timedelta(minutes=ended_min if ended_min is not None else 1),
+                ended=(now - timedelta(minutes=ended_min)) if ended_min is not None else None,
+                peak_score=score, confidence=conf, message=msg,
+                verdict="real" if aid == "demo-anom-7" else None,
+                verdict_by="demo-operator" if aid == "demo-anom-7" else None,
+                verdict_at=(now - timedelta(minutes=500)) if aid == "demo-anom-7" else None,
+            ))
+        counts["anomalies"] = len(anomalies)
 
         # 12b. Correlation, dependency map and drift (plan C6b).
         counts.update(seed_correlation(s, inv, now))

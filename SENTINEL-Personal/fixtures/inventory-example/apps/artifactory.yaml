@@ -54,6 +54,46 @@ components:
     hosts: ["FILL:/vol/artifactory_filestore"]   # the NAS export path (remove "FILL:")
     depends_on: ["shared/nas-emea"]
 
+  # Other Artifactory sites and the Xray servers (each its own URL). FILL the hosts; until then they are skipped.
+  - id: apac-url
+    kind: url
+    name: Artifactory APAC
+    owner_group: devops
+    region: apac
+    hosts: ["FILL-https://artifactory-apac.your-domain"]
+    secret: artifactory-token
+  - id: amer-url
+    kind: url
+    name: Artifactory AMER
+    owner_group: devops
+    region: amer
+    hosts: ["FILL-https://artifactory-amer.your-domain"]
+    secret: artifactory-token
+  - id: xray-emea-url
+    kind: url
+    role: xray
+    name: Xray EMEA
+    owner_group: devops
+    region: emea
+    hosts: ["FILL-https://xray-emea.your-domain"]
+    secret: xray-readonly
+  - id: xray-apac-url
+    kind: url
+    role: xray
+    name: Xray APAC
+    owner_group: devops
+    region: apac
+    hosts: ["FILL-https://xray-apac.your-domain"]
+    secret: xray-readonly
+  - id: xray-amer-url
+    kind: url
+    role: xray
+    name: Xray AMER
+    owner_group: devops
+    region: amer
+    hosts: ["FILL-https://xray-amer.your-domain"]
+    secret: xray-readonly
+
 node_groups:
   - id: app-emea
     name: Artifactory HA EMEA
@@ -127,4 +167,26 @@ node_groups:
     expected_count: 2
     hosts_from: stg-nodes
     discovery: hosts
+    owner_group: devops
+
+# Certificates and keys tracked for expiry (read-only; secret contents are never logged).
+# FILL the host and CyberArk object names; until then they show as "unknown" and
+# `sentinel setup-check` lists them. See docs/guides/inventory.md "Credentials and licences".
+credentials:
+  - id: url-cert
+    kind: certificate
+    expires_from: tls
+    tls_endpoints: ["FILL-artifactory-host:443"]     # the certificate users see on the app URL
+    owner_group: devops
+  - id: app-cert
+    kind: certificate
+    expires_from: cyberark_file                # .crt stored in CyberArk (PEM in the secret field)
+    safe: FILL-safe                            # empty = SENTINEL_CYBERARK_SAFE
+    object: FILL-artifactory-cert
+    tls_endpoints: ["FILL-artifactory-host:443"]     # also flags "served cert differs from the safe"
+    owner_group: devops
+  - id: app-key
+    kind: private_key
+    paired_with: app-cert                      # takes the certificate's date
+    object: FILL-artifactory-key
     owner_group: devops

@@ -51,7 +51,7 @@ describe("AccessAuditView", () => {
     );
 
     expect(await screen.findByText("dev")).toBeInTheDocument();
-    expect(screen.getByText("admin")).toBeInTheDocument();
+    expect(screen.getByText("Admin")).toBeInTheDocument();
     expect(screen.getByText("staging, prod")).toBeInTheDocument();
     expect(await screen.findByText("switch.update")).toBeInTheDocument();
     expect(screen.getByText('{"on":false}')).toBeInTheDocument();

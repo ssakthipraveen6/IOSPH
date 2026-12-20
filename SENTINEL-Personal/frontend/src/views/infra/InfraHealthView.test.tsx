@@ -31,7 +31,7 @@ describe("InfraHealthView", () => {
         <InfraHealthView />
       </MemoryRouter>
     );
-    expect(screen.getByText("Infrastructure health")).toBeTruthy();
+    expect(screen.getByText("Infrastructure")).toBeTruthy();
     expect(screen.getByText("4/4 up")).toBeTruthy();
     expect(screen.getByText("2/2 up")).toBeTruthy();
     expect(screen.getByText("18 running")).toBeTruthy();

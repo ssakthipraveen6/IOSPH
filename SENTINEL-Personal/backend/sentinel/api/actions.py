@@ -22,6 +22,21 @@ from sentinel.switches import switches_for_request
 router = APIRouter(prefix="/api/actions", tags=["actions"])
 
 
+def _templates_path(request: FastAPIRequest):
+    from pathlib import Path
+
+    return Path(request.app.state.settings.inventory_dir) / "action-templates.yaml"
+
+
+def _resolved(fa, request: FastAPIRequest):
+    """The fix action with a template's type/target/risk filled in (unchanged when not a template)."""
+    if not getattr(fa, "template", None):
+        return fa
+    from sentinel.inventory.action_templates import load_action_templates, resolve_fix_action
+
+    return resolve_fix_action(fa, load_action_templates(_templates_path(request)))
+
+
 @router.get("/catalogue")
 def list_action_catalogue(
     request: FastAPIRequest,
@@ -42,6 +57,10 @@ def list_action_catalogue(
             fa = fa_by_id.get(action_id)
             if fa is None:
                 continue
+            try:
+                fa = _resolved(fa, request)
+            except ValueError:
+                continue  # a broken template reference is reported by setup-check, not offered here
             items.append(
                 {
                     "component_id": comp_id,
@@ -68,6 +87,7 @@ def list_action_catalogue(
                 "risk": tpl.get("risk", "low"),
                 "target": tpl.get("target", ""),
                 "template": True,
+                "requestable": False,
                 "params": tpl.get("params") or {},
             }
         )
@@ -87,6 +107,15 @@ def request_fix(
     session: Session = Depends(get_session),
 ) -> dict:
     store: InventoryStore = request.app.state.inventory_store
+    subject: dict = {"component_id": body.component_id, "action_id": body.action_id}
+    if body.component_id.startswith("template/"):
+        # Templates are a library: they run only when a component's fix action references them
+        # (template: <id> with params fixed in the app YAML), so every run has a known host.
+        raise HTTPException(
+            status_code=422,
+            detail="A template cannot be requested on its own. Reference it from an app's fix_actions "
+            "(template: <id>, params: {...}) and add that action to a component.",
+        )
     comp = store.current.components.get(body.component_id)
     if comp is None or body.action_id not in comp.fix_actions:
         raise HTTPException(status_code=403, detail="Action not allowed for this component")
@@ -94,7 +123,15 @@ def request_fix(
     app_id = body.component_id.split("/", 1)[0]
     app_file = store.current.apps.get(app_id)
     fa = next((f for f in app_file.fix_actions if f.id == body.action_id), None) if app_file else None
+    if fa is not None and fa.template:
+        try:
+            fa = _resolved(fa, request)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        subject["target"] = fa.target
     risk = fa.risk if fa else "normal"
+    if fa is not None and fa.rollback:
+        subject["rollback"] = fa.rollback  # shown on the approval card
 
     # One open request per component and action: a second click returns the pending one.
     pending = session.scalars(
@@ -102,14 +139,14 @@ def request_fix(
     ).all()
     for existing in pending:
         subj = existing.subject or {}
-        if subj.get("component_id") == body.component_id and subj.get("action_id") == body.action_id:
+        if subj.get("component_id") == body.component_id and subj.get("action_id") == body.action_id and subj.get("target") == subject.get("target"):
             return {"id": existing.id, "state": existing.state, "duplicate": True}
 
     req_id = str(uuid.uuid4())
     row = RequestRow(
         id=req_id,
         kind="fix_action",
-        subject={"component_id": body.component_id, "action_id": body.action_id},
+        subject=subject,
         priority=None,
         risk=risk,
         requested_by=user.username,
@@ -117,9 +154,13 @@ def request_fix(
     )
     session.add(row)
     session.commit()
-    record(session, user.username, "fix_action.request", body.component_id, {"action": body.action_id, "request_id": req_id})
-    _post_approval_card(request.app.state.settings, req_id, "fix_action", f"{body.action_id} on {body.component_id} (asked by {user.username})", body.component_id)
-    return {"id": req_id, "state": "pending"}
+    audit_detail: dict = {"action": body.action_id, "request_id": req_id}
+    if "target" in subject:
+        audit_detail["target"] = subject["target"]
+    record(session, user.username, "fix_action.request", body.component_id, audit_detail)
+    summary = f"{body.action_id} on {subject.get('target') or body.component_id} (asked by {user.username})"
+    _post_approval_card(request.app.state.settings, req_id, "fix_action", summary, body.component_id)
+    return {"id": req_id, "state": "pending", **({"target": subject["target"]} if "target" in subject else {})}
 
 
 def _post_approval_card(settings, req_id: str, kind: str, summary: str, component_id: str) -> None:
@@ -183,7 +224,7 @@ def _get_runner(request: FastAPIRequest) -> ActionRunner:
             j_user = get_secret(settings.jenkins_user_secret) if settings.jenkins_user_secret else ""
             j_tok = get_secret(settings.jenkins_token_secret) if settings.jenkins_token_secret else ""
             executors["jenkins"] = JenkinsExecutor(settings.jenkins_url, j_user, j_tok)
-    runner = ActionRunner(store, executors, engine=request.app.state.engine)
+    runner = ActionRunner(store, executors, engine=request.app.state.engine, templates_path=_templates_path(request))
     request.app.state.action_runner = runner
     return runner
 
@@ -219,6 +260,12 @@ def _run_in_background(
             subj = dict(req_row.subject or {})
             subj["last_run_state"] = state
             subj["output_tail"] = tail
+            if state == "done":
+                from sentinel.actions.verify import pending_verify
+
+                pv = pending_verify(action, ended)
+                if pv is not None:
+                    subj["verify"] = pv
             req_row.subject = subj
         s.commit()
 

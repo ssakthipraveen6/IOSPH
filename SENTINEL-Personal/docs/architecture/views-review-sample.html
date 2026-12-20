@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SENTINEL suggestions sample</title>
+<meta name="claude:search" content="A clickable sample of an observability console with a grouped side menu, a home page with an estate map, per-app infrastructure maps, a problems view, alert cards and a review page. The reviewer clicks through the proposed screens and marks each suggestion agree, change or skip, then copies the decisions. Looks like an engineering datasheet: cobalt title strip, white panels, coloured health boxes and line diagrams.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a0d18);--zone:light-dark(#eef2ff,#141a2e);--ink:light-dark(#0b0d14,#e9ecf5);--mute:light-dark(#50566a,#9aa2bb);--line:light-dark(#d5dbec,#2a3250);--brand:#1240e0;--brand-ink:#ffffff;--ok:light-dark(#178a4a,#3fcf7f);--warn:light-dark(#b87200,#f2b33d);--crit:light-dark(#cc2a22,#ff6b61);--nod:light-dark(#8a8f9c,#6d7388);--sel:light-dark(#1240e0,#7d9bff)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;line-height:1.1;margin:0}
+h1{font-size:clamp(24px,3vw,34px)}h2{font-size:20px}h3{font-size:16px}
+a{color:var(--sel)}
+button,select,input{font:inherit;color:inherit}
+button{min-height:36px;padding:6px 14px;border:1px solid var(--line);background:var(--bg);border-radius:8px;cursor:pointer}
+button.pri{background:var(--brand);color:#fff;border-color:var(--brand)}
+button:focus-visible,select:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(--sel);outline-offset:2px}
+select{min-height:36px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:4px 8px;font-size:15px}
+.scroll{overflow-x:auto}
+.strip{background:var(--brand);color:var(--brand-ink);display:flex;gap:16px;align-items:center;padding:10px 20px;flex-wrap:wrap}
+.strip b{font-family:"Space Grotesk";font-size:20px;letter-spacing:.5px}
+.strip .grow{flex:1}
+.strip input{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.35);color:#fff;border-radius:8px;padding:7px 12px;width:min(320px,100%);font-size:16px}
+.strip input::placeholder{color:rgba(255,255,255,.8)}
+.strip button{background:rgba(255,255,255,.14);color:#fff;border-color:rgba(255,255,255,.4)}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:13px;padding:2px 10px;border-radius:99px;border:1px solid currentColor;white-space:nowrap}
+.envs{display:flex;border:1px solid rgba(255,255,255,.4);border-radius:8px;overflow:hidden}
+.envs button{border:0;border-radius:0;min-height:32px}
+.envs button[aria-pressed=true]{background:#fff;color:var(--brand)}
+.shell{display:grid;grid-template-columns:250px minmax(0,1fr);min-height:calc(100vh - 56px)}
+nav{background:var(--zone);border-right:1px solid var(--line);padding:14px 10px;font-size:14px}
+nav h4{margin:14px 8px 4px;font:600 13px Inter;color:var(--mute)}
+nav a{display:flex;justify-content:space-between;gap:6px;padding:7px 10px;border-radius:6px;color:var(--ink);text-decoration:none}
+nav a:hover{background:var(--bg)}
+nav a.on{background:var(--brand);color:#fff}
+nav a small{font-size:11px;padding:0 6px;border-radius:99px;background:var(--bg);color:var(--brand);border:1px solid var(--brand);align-self:center}
+nav a.on small{background:#fff}
+nav .rev{background:var(--bg);border:1px dashed var(--brand);margin-bottom:6px}
+main{padding:20px clamp(14px,3vw,28px) 40px;max-width:1240px}
+.note{font-size:13px;color:var(--mute)}
+.why{background:var(--zone);border-left:3px solid var(--brand);padding:10px 14px;border-radius:0 8px 8px 0;margin:12px 0 18px;font-size:14px}
+.why b{color:var(--brand)}
+.grid{display:grid;gap:14px}
+.g2{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}
+.g4{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+.panel{border:1px solid var(--line);border-radius:10px;padding:14px;background:var(--bg)}
+.panel h3{margin-bottom:10px}
+.kpi b{display:block;font:600 30px "Space Grotesk"}
+.kpi span{font-size:13px;color:var(--mute)}
+.fresh{font-size:12px;color:var(--mute);display:flex;align-items:center;gap:6px;margin-top:6px}
+.fresh i{width:7px;height:7px;border-radius:50%;background:var(--ok);display:inline-block}
+.fresh.old i{background:var(--warn)}
+.list{list-style:none;margin:0;padding:0}
+.list li{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--line)}
+.list li:first-child{border-top:0}
+.dot{width:10px;height:10px;border-radius:50%;flex:none;margin-top:6px}
+.ok{color:var(--ok)}.warn{color:var(--warn)}.crit{color:var(--crit)}.nod{color:var(--nod)}
+.bg-ok{background:var(--ok)}.bg-warn{background:var(--warn)}.bg-crit{background:var(--crit)}.bg-nod{background:var(--nod)}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;color:var(--mute);font-size:13px}
+tr.click{cursor:pointer}tr.click:hover{background:var(--zone)}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:14px 0;flex-wrap:wrap}
+.tabs span{padding:8px 14px;border-radius:8px 8px 0 0;color:var(--mute);font-size:14px}
+.tabs span.on{background:var(--brand);color:#fff}
+.mapwrap{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:14px}
+svg text{font-family:Inter,sans-serif}
+.svgbox{border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:6px}
+.ctl{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:10px;font-size:14px}
+.ctl label{display:flex;gap:6px;align-items:center}
+.ctl input[type=checkbox]{width:18px;height:18px}
+input[type=range]{width:180px;accent-color:var(--brand)}
+.side h3{margin-bottom:4px}
+.side dl{margin:10px 0 0;font-size:13px}
+.side dt{font-weight:600;margin-top:10px}
+.side dd{margin:2px 0 0;color:var(--mute)}
+.sig{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-top:12px}
+.sig div{background:var(--zone);border-radius:8px;padding:10px}
+.sig b{display:block;font:600 22px "Space Grotesk"}
+.sig span{font-size:12px;color:var(--mute)}
+.card{border:1px solid var(--line);border-left:4px solid var(--crit);border-radius:8px;padding:12px 14px;margin-bottom:12px}
+.card.w{border-left-color:var(--warn)}
+.card .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.card .meta{font-size:13px;color:var(--mute);margin-top:4px}
+.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:8px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.on{opacity:1}
+.drawer{position:fixed;top:0;right:0;width:min(420px,100%);height:100%;background:var(--bg);border-left:1px solid var(--line);padding:18px;transform:translateX(100%);transition:transform .2s;z-index:5;box-shadow:-8px 0 24px rgba(0,0,0,.15)}
+.drawer.on{transform:none}
+textarea{width:100%;min-height:140px;font:13px/1.4 ui-monospace,monospace;border:1px solid var(--line);border-radius:8px;padding:8px;background:var(--zone);color:var(--ink)}
+.tag{font-size:12px;padding:1px 8px;border-radius:99px;background:var(--zone);color:var(--mute);white-space:nowrap}
+.badge{font-size:11px;padding:1px 7px;border-radius:99px;color:#fff;white-space:nowrap}
+.ctabs{display:flex;gap:6px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+.ctab{display:inline-flex;align-items:center;gap:8px;flex:none;padding:8px 12px;border:1px solid var(--line);border-radius:8px;color:var(--ink);text-decoration:none;font-size:14px;min-height:40px}
+.ctab.on{background:var(--brand);color:#fff;border-color:var(--brand)}
+.menuburger{display:none}
+@media(max-width:900px){.shell{grid-template-columns:1fr}nav{display:none}nav.open{display:block}.menuburger{display:inline-flex}.g2,.mapwrap{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<div class="strip">
+  <button class="menuburger" id="burger" aria-label="Menu">Menu</button>
+  <b>SENTINEL</b>
+  <span class="pill" style="border-color:rgba(255,255,255,.6)">Sample for review, made-up numbers</span>
+  <span class="grow"></span>
+  <input id="q" type="search" placeholder="Find app, host, VIP, NAS export" aria-label="Search">
+  <div class="envs" role="group" aria-label="Environment"><button id="envP" aria-pressed="true">PROD</button><button id="envS" aria-pressed="false">STG</button></div>
+  <button id="copylink" title="Copy a link to this exact view">Copy link</button>
+  <button id="askbtn">Ask SENTINEL</button>
+</div>
+<div class="shell">
+  <nav id="nav" aria-label="Main menu"></nav>
+  <main id="main"></main>
+</div>
+<aside class="drawer" id="drawer" aria-label="Ask SENTINEL">
+  <div style="display:flex;justify-content:space-between;align-items:center"><h2>Ask SENTINEL</h2><button id="askclose">Close</button></div>
+  <p class="note">Opens from the header on every page and starts with the page you are on.</p>
+  <p class="tag" id="askctx"></p>
+  <div class="panel" style="margin-top:12px"><b>You:</b> Why is Artifactory slow since 09:40?<br><br><b>SENTINEL:</b> The NAS export /artifactory/filestore went critical at 09:38 (latency 410 ms, normally 8 ms). Both Artifactory nodes mount it and 3 other apps share filer nas01. A ServiceNow change on nas01 started at 09:30. Suggested fix action: fail over to nas02 (needs approval).</div>
+  <p class="note">Runs on the internal AI API; logs never leave the network.</p>
+</aside>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const stc={ok:'var(--ok)',warn:'var(--warn)',crit:'var(--crit)',nod:'var(--nod)',shared:'var(--mute)'};
+const stw={ok:'ok',warn:'warning',crit:'critical',nod:'no data'};
+let env='PROD';
+
+/* ---------- menu ---------- */
+const MENU=[
+ ['Overview',[['home','Home','Favorites and Console overview folded in'],['estate','Estate map','New. Replaces Dependencies, Impact map and the Home topology tile','new']]],
+ ['Respond',[['problems','Problems','Problems list and Correlation chain in one view; Impact map folded in'],['correlation','Correlation by app','New layout: one view, one tab per app, each with its map, problems, linked apps and timeline','new'],['alerts','Alerts & on-call','Adds owner-group routing, runbook link and fix action on every card'],['actions','Actions & approvals','Fix actions and Approvals as tabs'],['incidents','Incidents & known issues','Incidents and Open issues as tabs']]],
+ ['Infrastructure',[['apps','Applications','All apps & components folded in; every app gets a Map tab'],['infra','Infrastructure','Was Infra health'],['hosts','Hosts','Host page gains an Apps on this host panel'],['databases','Databases','DB page gains top queries'],['kubernetes','Kubernetes','Namespace links to its apps'],['avi','Network edge (Avi)','Kept'],['nas','Storage (NAS)','Shows who mounts each export'],['checks','Health checks','Kept']]],
+ ['Observe',[['logs','Logs','Kept'],['anomalies','Anomalies','Also shown on Home and the maps'],['metrics','Metrics & dashboards','Metrics explorer and Dashboards as tabs'],['tracing','Tracing','Services and Traces; hidden until tracing is switched on','off']]],
+ ['Govern',[['changes','Changes & maintenance','Kept'],['capacity','Capacity & runway','Kept'],['licences','Certificates & licences','Kept'],['versions','Versions & drift','Kept'],['security','Security & posture','Kept']]],
+ ['Management',[['mgmt','Management summary','Scorecard as a tab'],['slos','SLOs','Error budget also on each App page'],['reports','Reports & exports','Excel app dashboards and Scheduled reports; adds the morning digest']]],
+ ['Admin',[['rules','Alert rules','Kept'],['inventory','Inventory','Kept; adds teams.yaml for routing'],['collectors','Collectors & agents','Kept'],['readiness','Data readiness','Moves into Platform health after go-live'],['platform','Platform health','Kept'],['audit','Access & audit','Kept'],['settings','Settings','Features as a tab']]]
+];
+const MOCK=new Set(['correlation','home','estate','problems','alerts','apps','reports','review']);
+function drawNav(cur){
+  let h='<a href="#review" class="rev'+(cur==='review'?' on':'')+'">Review these suggestions</a>';
+  let n=0;
+  for(const [g,items] of MENU){h+='<h4>'+g+'</h4>';for(const [id,l,,flag] of items){n++;const on=cur===id||(cur.startsWith('app-')&&id==='apps');h+='<a href="#'+id+'" class="'+(on?'on':'')+'">'+l+(flag==='new'?'<small>new</small>':flag==='off'?'<small>off</small>':MOCK.has(id)?'':'')+'</a>'}}
+  h+='<p class="note" style="margin:14px 8px">'+n+' menu entries (today 47). Ask SENTINEL lives in the header.</p>';
+  $('#nav').innerHTML=h;
+}
+
+/* ---------- sample estate ---------- */
+const SHARED={ldap:'LDAP / SSO',nas01:'NAS filer nas01',nas02:'NAS filer nas02',k8s:'K8s prod-k8s',pg:'PG cluster pg-prod',smtp:'SMTP relay'};
+const APPS=[
+ {id:'jenkins',name:'CloudBees Jenkins',st:'warn',og:'jenkins-admins',hosts:62,comps:[['Operations Center','1 node'],['Controllers','8 controllers'],['Build agents','48 agents']],hostg:[['Linux hosts','40 hosts','warn'],['Windows agents','14 hosts'],['K8s namespace','ci-agents']],data:[['NAS export','/jenkins_home']],shared:['ldap','nas01','k8s']},
+ {id:'artifactory',name:'JFrog Artifactory',st:'crit',og:'artifactory-admins',hosts:6,comps:[['Primary nodes','2 nodes'],['Edge nodes','2 nodes']],hostg:[['Linux hosts','6 hosts','warn']],data:[['PostgreSQL','artdb'],['NAS export','/artifactory/filestore','crit']],shared:['ldap','nas01','pg']},
+ {id:'bitbucket',name:'Bitbucket',st:'ok',og:'scm-admins',hosts:8,comps:[['Data Center nodes','4 nodes'],['Mesh nodes','3 nodes']],hostg:[['Linux hosts','8 hosts']],data:[['PostgreSQL','bbdb'],['NAS export','/bitbucket/shared']],shared:['ldap','nas01','pg']},
+ {id:'bitbucket-ext',name:'Bitbucket external',st:'ok',og:'scm-admins',hosts:4,comps:[['Data Center nodes','2 nodes']],hostg:[['Linux hosts','4 hosts']],data:[['PostgreSQL','bbextdb'],['NAS export','/bbext/shared']],shared:['ldap','nas02','pg']},
+ {id:'github',name:'GitHub Enterprise',st:'ok',og:'scm-admins',hosts:3,comps:[['Primary appliance','1 node'],['Replica','2 nodes']],hostg:[['Appliance hosts','3 hosts']],data:[['Backup export','/ghe-backup']],shared:['ldap','nas02']},
+ {id:'sonarqube',name:'SonarQube',st:'warn',og:'quality-admins',hosts:4,comps:[['App nodes','2 nodes'],['Search nodes','2 nodes']],hostg:[['Linux hosts','4 hosts']],data:[['PostgreSQL','sonardb','warn']],shared:['ldap','pg']},
+ {id:'teamcity',name:'TeamCity',st:'ok',og:'ci-admins',hosts:22,comps:[['Server','2 nodes'],['Build agents','20 agents']],hostg:[['Linux hosts','10 hosts'],['Windows agents','12 hosts']],data:[['PostgreSQL','tcdb'],['NAS export','/teamcity/data']],shared:['ldap','nas01','pg']},
+ {id:'fortify',name:'OpenText Fortify',st:'ok',og:'security-admins',hosts:5,comps:[['SSC','1 node'],['ScanCentral sensors','4 sensors']],hostg:[['Windows hosts','5 hosts']],data:[['SQL database','ssc'],['NAS export','/fortify/share']],shared:['ldap','nas02']},
+ {id:'nexusiq',name:'Nexus IQ',st:'ok',og:'security-admins',hosts:2,comps:[['IQ server','2 nodes']],hostg:[['Linux hosts','2 hosts']],data:[['PostgreSQL','iqdb']],shared:['ldap','pg']},
+ {id:'aquasec',name:'Aqua Security',st:'ok',og:'security-admins',hosts:3,comps:[['Console','1 node'],['Enforcers','daemonset']],hostg:[['K8s namespace','aqua']],data:[['PostgreSQL','aquadb']],shared:['ldap','k8s','pg']},
+ {id:'argocd',name:'Argo CD',st:'ok',og:'platform-admins',hosts:0,comps:[['API server','3 pods'],['Repo server','2 pods']],hostg:[['K8s namespace','argocd']],data:[],shared:['ldap','k8s']},
+ {id:'argoworkflows',name:'Argo Workflows',st:'ok',og:'platform-admins',hosts:0,comps:[['Workflow controller','2 pods']],hostg:[['K8s namespace','argo']],data:[['NAS export','/argo/artifacts']],shared:['k8s','nas01']},
+ {id:'performancecenter',name:'Performance Center',st:'ok',og:'perf-admins',hosts:9,comps:[['PC server','1 node'],['Load generators','8 nodes']],hostg:[['Windows hosts','9 hosts']],data:[['SQL database','lrdb'],['NAS export','/pc/results']],shared:['ldap','nas02']},
+ {id:'mcp-server',name:'MCP server',st:'ok',og:'ai-platform',hosts:0,comps:[['API','3 pods']],hostg:[['K8s namespace','mcp']],data:[],shared:['k8s','ldap']},
+ {id:'code-review',name:'Code review',st:'ok',og:'ai-platform',hosts:0,comps:[['Workers','4 pods']],hostg:[['K8s namespace','codereview']],data:[['PostgreSQL','crdb']],shared:['k8s','pg']},
+ {id:'auto-remediation',name:'Auto remediation',st:'ok',og:'platform-admins',hosts:2,comps:[['Runner','2 nodes']],hostg:[['Linux hosts','2 hosts']],data:[],shared:['ldap']},
+ {id:'otkr',name:'OTKR',st:'nod',og:'platform-admins',hosts:2,comps:[['App','2 nodes']],hostg:[['Linux hosts','2 hosts','nod']],data:[],shared:['ldap','smtp']}
+];
+const APP=Object.fromEntries(APPS.map(a=>[a.id,a]));
+const usersOf=s=>APPS.filter(a=>a.shared.includes(s));
+
+/* ---------- per-app map model ---------- */
+function model(a){
+  const N=[],E=[];
+  const add=(id,layer,label,sub,st,kind)=>{N.push({id,layer,label,sub,st:st||'ok',kind});return id};
+  const url=add('url',0,'refweb URL','https://'+a.id+'.example',a.st==='nod'?'nod':'ok','url');
+  const vip=add('vip',0,'Avi VIP','vs-'+a.id+'-443','ok','avi');
+  E.push([url,vip]);
+  const cs=a.comps.map((c,i)=>add('c'+i,1,c[0],c[1],c[2]||(a.st==='nod'?'nod':'ok'),'component'));
+  cs.forEach(c=>E.push([vip,c]));
+  const hs=a.hostg.map((h,i)=>add('h'+i,2,h[0],h[1],h[2]||'ok',/K8s/.test(h[0])?'k8s':'host'));
+  cs.forEach((c,i)=>E.push([c,hs[i%hs.length]]));
+  const ds=a.data.map((d,i)=>add('d'+i,3,d[0],d[1],d[2]||'ok',/NAS|export/i.test(d[0])?'nas':'db'));
+  ds.forEach((d,i)=>{const n=N.find(x=>x.id===d);hs.forEach((h,j)=>{if(n.kind==='nas'&&j>0)E.push([h,d,1]);else if(j===0)E.push([h,d,n.kind==='nas'?1:0])})});
+  for(const s of a.shared){
+    const id=add('s_'+s,4,SHARED[s],usersOf(s).length+' apps use it',s==='nas01'?'warn':'shared','shared');
+    if(s==='ldap'||s==='smtp')E.push([cs[0],id]);
+    else if(s==='k8s'){const k=hs.find(h=>N.find(x=>x.id===h).kind==='k8s');E.push([k||cs[0],id])}
+    else if(s==='pg'){const d=ds.find(d=>N.find(x=>x.id===d).kind==='db');E.push([d||cs[0],id])}
+    else {const d=ds.find(d=>N.find(x=>x.id===d).kind==='nas');E.push([d||hs[0],id])}
+  }
+  return {N,E};
+}
+const LAYERS=['Edge','Components','Hosts','Data','Shared'];
+const lower={crit:'warn',warn:'ok',ok:'ok',nod:'nod',shared:'shared'};
+
+function mapSVG(a,opt){
+  const {N,E}=model(a);
+  const W=900,lx=110,rows=[60,160,260,360,460],bw=150,bh=52;
+  const by=[0,1,2,3,4].map(l=>N.filter(n=>n.layer===l));
+  const pos={};
+  by.forEach((arr,l)=>{const span=W-lx-30,step=span/Math.max(arr.length,1);arr.forEach((n,i)=>{pos[n.id]={x:lx+step*i+step/2,y:rows[l]}})});
+  const t=opt.t||0;
+  const st=n=>{let s=n.st;for(let k=0;k<t;k++)s=lower[s];return s};
+  let hi=null;
+  if(opt.blast&&opt.sel){hi=new Set([opt.sel]);let ch=true;while(ch){ch=false;for(const [f,to] of E){if(hi.has(to)&&!hi.has(f)){hi.add(f);ch=true}}}}
+  let s='<svg viewBox="0 0 '+W+' 520" width="100%" role="img" aria-label="Map of '+esc(a.name)+' and the infrastructure it runs on"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--mute)"/></marker></defs>';
+  LAYERS.forEach((L,i)=>{s+='<rect x="0" y="'+(rows[i]-38)+'" width="'+W+'" height="76" fill="'+(i%2?'var(--zone)':'transparent')+'" opacity=".6"/><text x="12" y="'+(rows[i]+5)+'" font-size="14" font-weight="600" fill="var(--mute)">'+L+'</text>'});
+  for(const [f,to,disc] of E){const p=pos[f],q=pos[to];if(!p||!q)continue;let d;
+    if(p.y===q.y)d='M'+(p.x+bw/2)+' '+p.y+'H'+(q.x-bw/2);
+    else{const y1=p.y+bh/2,y2=q.y-bh/2,m=(y1+y2)/2;d='M'+p.x+' '+y1+'C'+p.x+' '+m+' '+q.x+' '+m+' '+q.x+' '+y2}
+    const dim=hi&&!(hi.has(f)&&hi.has(to));
+    s+='<path d="'+d+'" fill="none" stroke="var(--mute)" stroke-width="1.3" '+(disc?'stroke-dasharray="5 4" ':'')+'opacity="'+(dim?.15:.8)+'" marker-end="url(#ar)"/>'}
+  for(const n of N){const p=pos[n.id];const ss=st(n);const c=stc[ss];const strong=ss==='crit'||ss==='warn';const dim=hi&&!hi.has(n.id);const sel=opt.sel===n.id;
+    s+='<g class="node" data-id="'+n.id+'" tabindex="0" role="button" aria-label="'+esc(n.label)+', '+(stw[ss]||'shared')+'" style="cursor:pointer" opacity="'+(dim?.25:1)+'"><rect x="'+(p.x-bw/2)+'" y="'+(p.y-bh/2)+'" width="'+bw+'" height="'+bh+'" rx="8" fill="'+(strong?c:'var(--bg)')+'" fill-opacity="'+(strong?.14:1)+'" stroke="'+(sel?'var(--sel)':c)+'" stroke-width="'+(sel?3:strong?2:1.3)+'"/>'+
+    '<text x="'+p.x+'" y="'+(p.y-3)+'" text-anchor="middle" font-size="13.5" font-weight="600" fill="var(--ink)">'+esc(n.label.length>20?n.label.slice(0,19)+'…':n.label)+'</text><text x="'+p.x+'" y="'+(p.y+15)+'" text-anchor="middle" font-size="11.5" fill="var(--mute)">'+esc(n.sub.length>24?n.sub.slice(0,23)+'…':n.sub)+'</text>';
+    if(n.chg||(n.st==='crit'&&t===0))s+='<circle cx="'+(p.x+bw/2-8)+'" cy="'+(p.y-bh/2+8)+'" r="5" fill="var(--brand)"/>';
+    s+='</g>'}
+  s+='</svg>';
+  return s;
+}
+function nodeInfo(a,id){
+  const {N,E}=model(a);const n=N.find(x=>x.id===id);if(!n)return '';
+  const needs=E.filter(e=>e[0]===id).map(e=>N.find(x=>x.id===e[1]).label);
+  const need=E.filter(e=>e[1]===id).map(e=>N.find(x=>x.id===e[0]).label);
+  const shared=n.kind==='shared'&&n.label?usersOf(Object.keys(SHARED).find(k=>SHARED[k]===n.label)).map(x=>x.name):[];
+  const bad=n.st==='crit'||n.st==='warn';
+  return '<h3>'+esc(n.label)+'</h3><span class="pill '+(n.st==='shared'?'nod':n.st)+'">'+(stw[n.st]||'shared item')+'</span>'+
+  '<div class="fresh"><i></i>updated 18 s ago, from '+(n.kind==='avi'?'Avi API':n.kind==='nas'?'NAS SNMP':n.kind==='k8s'?'K8s API':n.kind==='db'?'DB receiver':'probe')+'</div>'+
+  '<dl><dt>Last 24 h</dt><dd>'+(bad?'09:30 ServiceNow change CHG0041872 on nas01 (firmware)<br>09:38 latency 410 ms, normal 8 ms':'No changes. No alerts.')+'</dd>'+
+  '<dt>Needs</dt><dd>'+(needs.map(esc).join(', ')||'nothing below it')+'</dd>'+
+  '<dt>Needed by</dt><dd>'+(need.map(esc).join(', ')||'users')+'</dd>'+
+  (shared.length?'<dt>Apps that also use it</dt><dd>'+shared.map(esc).join(', ')+'</dd>':'')+
+  '<dt>Owner group</dt><dd>'+esc(a.og)+' (on call: sample person)</dd>'+
+  '<dt>Runbook and fix</dt><dd><a href="#alerts">Runbook</a> · '+(bad?'<a href="#alerts">Fail over to nas02 (needs approval)</a>':'none needed')+'</dd></dl>'+
+  '<p style="margin-top:12px"><a href="#'+location.hash.slice(1)+'">Open entity page</a></p>';
+}
+
+/* ---------- estate ---------- */
+function estateSVG(small){
+  const W=900,H=small?560:620,cx=W/2,cy=H/2;
+  const sh=Object.keys(SHARED);
+  const sp={};sh.forEach((k,i)=>{const r=Math.floor(i/3),c=i%3;sp[k]={x:cx-160+c*160,y:cy-34+r*68}});
+  const ord={crit:0,warn:1,nod:2,ok:3};const so=[...APPS].sort((a,b)=>ord[a.st]-ord[b.st]);const half=Math.ceil(so.length/2);const ap={};so.forEach((a,i)=>{const left=i%2===0,j=Math.floor(i/2),n=left?half:so.length-half;ap[a.id]={x:left?96:W-96,y:40+j*((H-80)/(Math.max(n,2)-1))}});
+  let s='<svg viewBox="0 0 '+W+' '+H+'" width="100%" role="img" aria-label="Estate map: all apps around the shared items they use">';
+  s+='<rect x="'+(cx-250)+'" y="'+(cy-76)+'" width="500" height="152" rx="14" fill="var(--zone)"/><text x="'+cx+'" y="'+(cy-84)+'" text-anchor="middle" font-size="12" fill="var(--mute)">shared items</text>';
+  for(const a of APPS)for(const k of a.shared){const p=ap[a.id],q=sp[k];const bad=a.st==='crit'&&k==='nas01';s+='<line x1="'+p.x+'" y1="'+p.y+'" x2="'+q.x+'" y2="'+q.y+'" stroke="'+(bad?'var(--crit)':'var(--line)')+'" stroke-width="'+(bad?2.6:1.2)+'"/>'}
+  for(const k of sh){const q=sp[k];const n=usersOf(k).length;s+='<g><rect x="'+(q.x-70)+'" y="'+(q.y-22)+'" width="140" height="44" rx="8" fill="var(--bg)" stroke="'+(k==='nas01'?'var(--warn)':'var(--mute)')+'" stroke-width="'+(k==='nas01'?2:1.3)+'"/><text x="'+q.x+'" y="'+(q.y-3)+'" text-anchor="middle" font-size="13" font-weight="600" fill="var(--ink)">'+esc(SHARED[k])+'</text><text x="'+q.x+'" y="'+(q.y+14)+'" text-anchor="middle" font-size="11.5" fill="var(--mute)">'+n+(n===1?' app':' apps')+'</text></g>'}
+  for(const a of APPS){const p=ap[a.id];const c=stc[a.st];const strong=a.st!=='ok';s+='<a href="#app-'+a.id+'"><g style="cursor:pointer"><rect x="'+(p.x-80)+'" y="'+(p.y-22)+'" width="160" height="44" rx="8" fill="'+(strong?c:'var(--bg)')+'" fill-opacity="'+(strong?.15:1)+'" stroke="'+c+'" stroke-width="'+(strong?2.2:1.4)+'"/><text x="'+p.x+'" y="'+(p.y-3)+'" text-anchor="middle" font-size="13" font-weight="600" fill="var(--ink)">'+esc(a.name.length>21?a.name.slice(0,20)+'…':a.name)+'</text><text x="'+p.x+'" y="'+(p.y+14)+'" text-anchor="middle" font-size="11.5" fill="var(--mute)">'+(a.hosts?a.hosts+' hosts':'Kubernetes')+' · '+stw[a.st]+'</text></g></a>'}
+  return s+'</svg>';
+}
+/* ---------- views ---------- */
+const V={};
+const why=t=>'<div class="why"><b>Suggestion:</b> '+t+'</div>';
+const fresh=(t,old)=>'<div class="fresh'+(old?' old':'')+'"><i></i>'+t+'</div>';
+V.home=()=>{
+  return '<h1>Two apps need attention; the rest of the estate is healthy</h1>'+why('Home becomes the one landing page: Estate map, Abnormal now, What changed and My apps. Favorites and Console overview fold in. Every tile says how fresh its data is.')+
+  '<div class="grid g4" style="margin-bottom:14px">'+
+  [['17','apps','2 need attention','#apps'],['1,046','hosts','5 warning · 1 down','#hosts'],['2','open problems','1 critical','#problems'],['1','approval waiting','fail over to nas02','#actions'],['3','certificates under 30 days','next: sonarqube, 12 days','#licences'],['412 GB','logs today','all collectors reporting','#platform']].map(k=>'<a class="panel kpi" href="'+k[3]+'" style="text-decoration:none;color:inherit"><b>'+k[0]+'</b><span>'+k[1]+' · '+k[2]+'</span>'+fresh('updated 20 s ago')+'</a>').join('')+'</div>'+
+  '<div class="grid g2"><div class="panel"><h3>Estate map</h3><p class="note" style="margin:0 0 6px">Apps around the shared items they use. Red line: the shared item behind the open critical problem. Click an app to open its map.</p>'+estateSVG(true)+'</div>'+
+  '<div class="grid" style="align-content:start"><div class="panel"><h3>Abnormal now</h3><ul class="list">'+
+  [['crit','JFrog Artifactory','NAS export /artifactory/filestore critical, root of problem P-118','#correlation-artifactory'],['warn','CloudBees Jenkins','Linux agent hosts warn: they mount the same filer','#app-jenkins'],['warn','SonarQube','sonardb connections at 92% of max','#app-sonarqube'],['nod','OTKR','No data for 14 min from both hosts','#app-otkr']].map(x=>'<li><span class="dot bg-'+x[0]+'"></span><span><a href="'+x[3]+'"><b>'+x[1]+'</b></a><br><span class="note">'+x[2]+'</span></span></li>').join('')+'</ul></div>'+
+  '<div class="panel"><h3>What changed, last 24 h</h3><ul class="list">'+
+  [['09:30','CHG0041872 nas01 firmware upgrade','5 apps use nas01'],['07:12','Jenkins controllers 2.462.3 to 2.462.4','8 controllers'],['Yesterday 22:05','sonardb max_connections 200 to 150','drift from group']].map(x=>'<li><span class="tag">'+x[0]+'</span><span>'+x[1]+'<br><span class="note">'+x[2]+'</span></span></li>').join('')+'</ul></div>'+
+  '<div class="panel"><h3>Shift handover</h3><p class="note" style="margin:0 0 8px">Also emailed at 08:00 to each owner group.</p><a href="#reports">Open the morning digest</a></div></div></div>';
+};
+V.estate=()=>'<h1>All 17 apps share 6 items; nas01 sits under 5 of them</h1>'+why('A new Estate map built from the dependency map SENTINEL already keeps (YAML, hosts files and discovered links). It replaces Dependencies, Impact map and the Home topology tile. Only counts and links go to the browser, never 1,000+ servers at once.')+'<div class="panel">'+estateSVG(false)+'<p class="note">Box colour is health. Lines are app to shared item. Click an app to open its Map tab.</p></div>';
+V.apps=()=>{
+  return '<h1>Applications</h1>'+why('One app list. All apps & components folds in as a Components toggle. Each row opens the App page with its new Map tab.')+
+  '<div class="panel scroll"><table class="stack"><thead><tr><th>App</th><th>Health</th><th>Owner group</th><th>Hosts</th><th>Components</th><th>Shared items</th></tr></thead><tbody>'+
+  APPS.map(a=>'<tr class="click" data-go="#app-'+a.id+'"><td><a href="#app-'+a.id+'"><b>'+esc(a.name)+'</b></a></td><td><span class="pill '+a.st+'">'+stw[a.st]+'</span></td><td>'+esc(a.og)+'</td><td>'+(a.hosts||'K8s only')+'</td><td>'+a.comps.length+'</td><td>'+a.shared.length+'</td></tr>').join('')+'</tbody></table></div>';
+};
+let mapState={sel:null,blast:false,t:0};
+V.app=id=>{
+  const a=APP[id];if(!a)return V.apps();
+  const sigs=a.st==='crit'?[['Traffic','1,840 req/min','normal 2,100'],['Errors','6.2%','normal 0.3%'],['Latency p95','3.9 s','normal 420 ms'],['Saturation','NAS 98% busy','CPU 41%'],['SLO budget left','38%','fast burn']]:[['Traffic','1,120 req/min','normal'],['Errors','0.2%','normal'],['Latency p95','380 ms','normal'],['Saturation','CPU 52%','normal'],['SLO budget left','91%','on track']];
+  if(!mapState.sel){const m=model(a);const b=m.N.find(n=>n.st==='crit')||m.N.find(n=>n.st==='warn')||m.N[0];mapState.sel=b.id}
+  return '<p class="note"><a href="#apps">Applications</a> / '+esc(a.name)+'</p><div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><h1>'+esc(a.name)+'</h1><span class="pill '+a.st+'">'+stw[a.st]+'</span><span class="tag">owner: '+esc(a.og)+'</span><span class="tag">'+env+'</span></div>'+
+  '<div class="sig">'+sigs.map(s=>'<div><span>'+s[0]+'</span><b>'+s[1]+'</b><span>'+s[2]+'</span></div>').join('')+'</div>'+
+  '<div class="tabs" role="tablist"><span>Overview</span><span class="on">Map</span><span>Components</span><span>Logs</span><span>Changes</span><span>Issues</span></div>'+
+  why('Every App page gets a Map tab: the app on its VIP, components, servers, namespaces, databases, NAS exports and shared services, coloured by health. Golden signals and SLO budget sit in the same header for every app.')+
+  '<div class="ctl"><label><input type="checkbox" id="blast" '+(mapState.blast?'checked':'')+'> Blast radius of the selected node</label><label>When <input type="range" id="tslider" min="0" max="3" step="1" value="'+(3-mapState.t)+'" aria-label="Time"> <span id="tlabel">'+['now','1 h ago','6 h ago','24 h ago'][mapState.t]+'</span></label><span class="note">Solid line: YAML or hosts file. Dashed: discovered. Blue dot: changed in 24 h.</span></div>'+
+  '<div class="mapwrap"><div class="svgbox" id="mapbox">'+mapSVG(a,mapState)+'</div><div class="panel side" id="side">'+nodeInfo(a,mapState.sel)+'</div></div>';
+};
+V.problems=()=>{
+  const a=APP.artifactory;
+  return '<h1>One problem explains 9 alerts across 3 apps</h1>'+why('Problems and Correlation become one view: the list on the left, the chain for the selected problem on the right. Impact map folds in. The verdict and ServiceNow buttons sit on the chain.')+
+  '<div class="grid" style="grid-template-columns:minmax(0,260px) minmax(0,1fr)"><div class="panel"><h3>Open problems</h3><ul class="list"><li><span class="dot bg-crit"></span><span><b>P-118 nas01 export latency</b><br><span class="note">root: NAS export · 9 alerts · 3 apps · confidence 86%</span></span></li><li><span class="dot bg-warn"></span><span><b>P-117 sonardb connections</b><br><span class="note">root: PostgreSQL · 2 alerts · 1 app</span></span></li></ul></div>'+
+  '<div class="panel"><h3>P-118 chain</h3><div class="svgbox">'+mapSVG(a,{sel:'d1',blast:true,t:0})+'</div>'+
+  '<div class="grid g2" style="margin-top:12px"><div><h3>Timeline</h3><ul class="list"><li><span class="tag">09:30</span>CHG0041872 nas01 firmware upgrade started</li><li><span class="tag">09:38</span>NAS export latency 410 ms (critical)</li><li><span class="tag">09:40</span>Artifactory p95 3.9 s, errors 6.2%</li><li><span class="tag">09:41</span>Jenkins agents: artifact download timeouts</li></ul></div><div><h3>Root cause candidates</h3><ul class="list"><li><b>NAS export /artifactory/filestore</b> 86%<br><span class="note">first to fail, change 8 min before, 3 apps below it</span></li><li>Artifactory primary nodes 9%</li><li>Avi VIP 5%</li></ul></div></div>'+
+  '<div class="row" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="pri" data-t="Sample only: would ask a reviewer, then create the two linked ServiceNow incidents">Create ServiceNow incidents</button><button data-t="Verdict saved (sample)">Confirm root cause</button><button data-t="Verdict saved (sample)">Wrong root cause</button></div></div></div>';
+};
+V.alerts=()=>'<h1>Alerts go to the team that owns the app</h1>'+why('Route every alert to the owner_group in the app YAML (new inventory/teams.yaml maps each group to its email list, Teams channel and ServiceNow assignment group). Every card carries a runbook, a fix action and a link that opens this exact view.')+
+  [['crit','NAS export /artifactory/filestore latency 410 ms','JFrog Artifactory · problem P-118','artifactory-admins','Teams #artifactory-ops and email, 09:38','Fail over to nas02'],['w','Linux agent hosts I/O wait 38%','CloudBees Jenkins · folded into P-118','jenkins-admins','Teams #jenkins-ops, 09:41','Pause NAS-heavy jobs'],['w','sonardb connections at 92% of max','SonarQube · problem P-117','quality-admins','email, 08:55','Restart idle sessions job']].map(c=>
+  '<div class="card '+(c[0]==='w'?'w':'')+'"><b>'+c[1]+'</b><div class="meta">'+c[2]+'</div><div class="meta">Sent to <b>'+c[3]+'</b> via '+c[4]+'</div>'+fresh('signal updated 15 s ago')+'<div class="row"><button class="pri" data-t="Acknowledged (sample)">Acknowledge</button><button data-t="Opens the runbook URL from the YAML (sample)">Runbook</button><button data-t="Sent for operator, then management approval (sample)">Fix: '+c[5]+'</button><button data-t="Link copied (sample)">Copy link</button></div></div>').join('');
+V.reports=()=>'<h1>Morning digest, 08:00, jenkins-admins</h1>'+why('A shift handover page and an 08:00 email per owner group. It lives under Reports & exports, which also takes in the Excel app dashboards and scheduled reports.')+
+  '<div class="grid g4">'+[['Overnight problems','1','P-118 nas01, still open'],['Approvals waiting','1','fail over to nas02'],['Certificates under 30 days','1','jenkins-oc.example, 21 days'],['Disks under 14 days runway','2','jnk-agent-07 /var, jnk-agent-12 /tmp'],['Backups','ok','last good 02:10'],['Changes today','2','controller patch 18:00']].map(k=>'<div class="panel kpi"><span>'+k[0]+'</span><b>'+k[1]+'</b><span>'+k[2]+'</span></div>').join('')+'</div>';
+
+
+/* ---------- correlation by app ---------- */
+const CORR={
+ artifactory:{root:'d1',role:'Root of P-118',probs:[['crit','P-118 nas01 export latency','root here: NAS export /artifactory/filestore · 9 alerts · 3 apps · confidence 86%']],
+   tl:[['09:30','CHG0041872 nas01 firmware upgrade started'],['09:38','NAS export latency 410 ms (critical)'],['09:40','Artifactory p95 3.9 s, errors 6.2%'],['09:41','Jenkins agents: artifact download timeouts']],
+   cand:[['NAS export /artifactory/filestore','86%','first to fail, change 8 min before'],['Primary nodes','9%','errors started after the NAS'],['Avi VIP','5%','pool healthy']]},
+ jenkins:{root:'s_nas01',role:'Affected by P-118 (root in Artifactory, through nas01)',probs:[['crit','P-118 nas01 export latency','this app is affected: agents mount the same filer · 4 of 9 alerts']],
+   tl:[['09:30','CHG0041872 nas01 firmware upgrade started'],['09:41','Linux agent hosts I/O wait 38%'],['09:44','Build queue 3x normal']],
+   cand:[['NAS filer nas01','80%','shared with Artifactory, same start time'],['Linux hosts','15%','symptom, not cause'],['Controllers','5%','healthy']]},
+ sonarqube:{root:'d0',role:'Root of P-117',probs:[['warn','P-117 sonardb connections','root here: PostgreSQL sonardb · 2 alerts · 1 app']],
+   tl:[['Yesterday 22:05','sonardb max_connections 200 to 150 (drift from group)'],['08:50','connections at 92% of max'],['08:55','App nodes: slow analysis uploads']],
+   cand:[['PostgreSQL sonardb','90%','config drift 11 h before'],['App nodes','10%','symptom']]},
+ otkr:{root:'h0',role:'No data',probs:[['nod','No data for 14 min','both hosts stopped reporting; collector or network, not yet a problem']],
+   tl:[['09:22','last metrics from both hosts']],cand:[['Collector on the hosts','?','check Collectors & agents']]}
+};
+let corrSel={};
+V.correlation=()=>V.corrApp('artifactory');
+V.corrApp=id=>{
+  const a=APP[id]||APP.artifactory;id=a.id;
+  const c=CORR[id]||(a.shared.includes('nas01')?{root:'s_nas01',role:'At risk: shares nas01 with problem P-118',probs:[['warn','At risk from P-118','no alert here yet, but this app has an export on nas01, the filer behind P-118']],tl:[['09:30','CHG0041872 nas01 firmware upgrade started'],['09:38','P-118 opened in JFrog Artifactory']],cand:[['Watch NAS filer nas01','','page the owner group if this app starts to fail']]}:null);
+  const ord={crit:0,warn:1,nod:2,ok:3};
+  const tabs=[...APPS].sort((x,y)=>ord[x.st]-ord[y.st]).map(x=>'<a href="#correlation-'+x.id+'" role="tab" aria-selected="'+(x.id===id)+'" class="ctab'+(x.id===id?' on':'')+'"><span class="dot bg-'+x.st+'" style="margin:0"></span>'+esc(x.name)+'</a>').join('');
+  const sel=corrSel[id]||(c?c.root:'c0');
+  const links=a.shared.map(k=>{const others=usersOf(k).filter(o=>o.id!==id);return '<li><span class="dot" style="background:'+(k==='nas01'?'var(--warn)':'var(--mute)')+'"></span><span><b>'+esc(SHARED[k])+'</b><br><span class="note">'+(others.length?others.map(o=>'<a href="#correlation-'+o.id+'" class="'+o.st+'">'+esc(o.name)+'</a>').join(', '):'no other app')+'</span></span></li>'}).join('');
+  return '<h1>Correlation by app</h1>'+why('One view with a tab per app. Each tab shows that app on its infrastructure with the current problem chain, the apps it is linked to through shared items, the timeline and the root cause candidates. Tabs are sorted worst first, so the app that needs you is always the first tab. Built on the same correlation API as Problems.')+
+  '<div class="ctabs scroll" role="tablist" aria-label="Apps">'+tabs+'</div>'+
+  '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:14px 0"><h2>'+esc(a.name)+'</h2><span class="pill '+a.st+'">'+stw[a.st]+'</span><span class="tag">'+(c?esc(c.role):'No open problems · 0 in the last 7 days')+'</span><span class="tag">owner: '+esc(a.og)+'</span><a href="#app-'+id+'" style="margin-left:auto">Open App page</a></div>'+
+  '<div class="mapwrap"><div class="svgbox" id="corrbox">'+mapSVG(a,{sel,blast:!!c&&c.root!=='h0',t:0})+'<p class="note" style="margin:4px 8px">'+(c?'Highlighted: everything that depends on the selected node. Click another node to move the highlight.':'All layers healthy. Click a node to see what it needs and who needs it.')+'</p></div><div class="panel side" id="corrside">'+nodeInfo(a,sel)+'</div></div>'+
+  '<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr));margin-top:14px">'+
+  '<div class="panel"><h3>Problems for this app</h3><ul class="list">'+(c?c.probs.map(p=>'<li><span class="dot bg-'+p[0]+'"></span><span><b>'+esc(p[1])+'</b><br><span class="note">'+esc(p[2])+'</span></span></li>').join(''):'<li>No open problems. Last 7 days: none.</li>')+'</ul></div>'+
+  '<div class="panel"><h3>Linked apps through shared items</h3><ul class="list">'+(links||'<li>No shared items</li>')+'</ul></div>'+
+  '<div class="panel"><h3>Timeline</h3><ul class="list">'+(c?c.tl.map(t=>'<li><span class="tag">'+t[0]+'</span>'+esc(t[1])+'</li>').join(''):'<li>No alerts or changes in the last 24 h.</li>')+'</ul></div>'+
+  '<div class="panel"><h3>Root cause candidates</h3><ul class="list">'+(c?c.cand.map(t=>'<li><span><b>'+esc(t[0])+'</b> '+t[1]+'<br><span class="note">'+esc(t[2])+'</span></span></li>').join(''):'<li>None.</li>')+'</ul>'+(c&&c.root!=='h0'?'<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="pri" data-t="Sample only: reviewer approves, then two linked ServiceNow incidents are created">Create ServiceNow incidents</button><button data-t="Verdict saved (sample)">Confirm root cause</button></div>':'')+'</div></div>';
+};
+
+/* ---------- review page ---------- */
+const VIEWS=[['Favorites','Merge','Into Home and the header star'],['Home','Keep','Landing page with Estate map'],['Console overview','Merge','Into Home'],['Status page','Drop','Wallboard URL only'],['Impact map','Merge','Into Problems'],['Dependencies','Merge','Replaced by Estate map'],['Problems','Merge','List side of Problems view'],['Correlation','Keep','Becomes Correlation by app: one tab per app, plus problem detail'],['Alerts & on-call','Keep','Adds routing and runbooks'],['Approvals','Keep','Becomes Actions & approvals'],['Fix actions','Merge','Tab of Actions & approvals'],['Incidents','Keep','Takes Open issues as a tab'],['Open issues','Merge','Tab of Incidents'],['Ask SENTINEL','Merge','Header drawer'],['Infra health','Keep','Renamed Infrastructure'],['All apps & components','Merge','Toggle on Applications'],['Applications','Keep','Adds Map tab'],['Hosts','Keep',''],['Databases','Keep','Adds top queries'],['Kubernetes','Keep',''],['Network edge (Avi)','Keep',''],['Storage (NAS)','Keep','Shows who mounts'],['Health checks','Keep',''],['Logs','Keep',''],['Anomalies','Keep','Also on Home and maps'],['Services','Merge','Tab of Tracing'],['Traces','Keep','Becomes Tracing, hidden until on'],['Metrics explorer','Merge','Tab of Metrics & dashboards'],['Dashboards','Keep','Becomes Metrics & dashboards'],['Changes & maintenance','Keep',''],['Capacity & runway','Keep',''],['Certificates & licences','Keep',''],['Versions & drift','Keep',''],['Security & posture','Keep',''],['Management summary','Keep','Takes Scorecard'],['Scorecard','Merge','Tab of Management summary'],['App dashboards (Excel)','Keep','Becomes Reports & exports'],['SLOs','Keep',''],['Scheduled reports','Merge','Into Reports & exports'],['Alert rules','Keep',''],['Inventory','Keep',''],['Features','Merge','Tab of Settings'],['Collectors & agents','Keep',''],['Data readiness','Keep','Into Platform health after go-live'],['Platform health','Keep',''],['Access & audit','Keep',''],['Settings','Keep','']];
+const ADDS=[['P1','Per-app Map tab and Estate map','L'],['P1','Correlation by app: one view, a tab per app','M'],['P1','Route alerts by owner group (teams.yaml)','M'],['P1','Runbook and fix action on every alert card','S'],['P1','Data freshness badge on every tile','S'],['P1','Shareable deep links (Copy link)','S'],['P1','One entity page with What changed','M'],['P2','Morning digest and shift handover','S'],['P2','Golden signals header per app','M'],['P2','SLO error budget on the App page','S'],['P2','ServiceNow two-way','M'],['P2','Safe to change? check','S'],['P2','Alert quality report','M'],['P2','Prove ChatOps end to end','S'],['P3','Site failover and DR readiness','M'],['P3','Rightsizing for management','M'],['P3','Read-only API tokens and embeds','S']];
+const KEY='sentinel-review-v1';
+let R={};try{R=JSON.parse(localStorage.getItem(KEY)||'{}')}catch(e){R={}}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(R))}catch(e){}};
+const pick=(k)=>'<select data-k="'+k+'" aria-label="Your decision"><option value="">not decided</option>'+['Agree','Change','Skip'].map(o=>'<option'+(R[k]===o?' selected':'')+'>'+o+'</option>').join('')+'</select>';
+V.review=()=>'<h1>Review the suggestions</h1><p class="note">Mark each line Agree, Change or Skip. Your choices stay in this browser. Copy them and paste them into the thread when done.</p>'+
+ '<div class="grid"><div class="panel scroll"><h3>Views: keep, merge or drop (47 today, 34 after)</h3><table class="stack"><thead><tr><th>View today</th><th>Suggestion</th><th>Where it goes</th><th>Your call</th></tr></thead><tbody>'+
+ VIEWS.map((v,i)=>'<tr><td>'+v[0]+'</td><td><span class="pill '+(v[1]==='Keep'?'ok':v[1]==='Merge'?'warn':'crit')+'">'+v[1]+'</span></td><td>'+v[2]+'</td><td>'+pick('v'+i)+'</td></tr>').join('')+'</tbody></table></div>'+
+ '<div class="grid g2" style="align-content:start"><div class="panel scroll"><h3>Additions</h3><table class="stack"><thead><tr><th>Priority</th><th>Addition</th><th>Effort</th><th>Your call</th></tr></thead><tbody>'+
+ ADDS.map((v,i)=>'<tr><td>'+v[0]+'</td><td>'+v[1]+'</td><td>'+v[2]+'</td><td>'+pick('a'+i)+'</td></tr>').join('')+'</tbody></table><p class="note">Effort: S about 1 week, M 2 to 3 weeks, L 4 to 6 weeks.</p></div>'+
+ '<div class="panel"><h3>Notes</h3><textarea id="notes" aria-label="Notes" placeholder="Anything to change">'+esc(R.notes||'')+'</textarea><div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button class="pri" id="copyrev">Copy my decisions</button><button id="clearrev">Clear</button></div><p class="note" id="revcount"></p><textarea id="revout" aria-label="Decisions text" readonly style="display:none"></textarea></div></div></div>';
+function revText(){
+  const l=['SENTINEL review decisions'];
+  VIEWS.forEach((v,i)=>{if(R['v'+i])l.push('View '+v[0]+' ('+v[1]+'): '+R['v'+i])});
+  ADDS.forEach((v,i)=>{if(R['a'+i])l.push('Add '+v[1]+' ('+v[0]+'): '+R['a'+i])});
+  if(R.notes)l.push('Notes: '+R.notes);
+  return l.join('\n');
+}
+function stub(id){
+  for(const [g,items] of MENU)for(const [i,l,w,f] of items)if(i===id)return '<h1>'+esc(l)+'</h1>'+why(esc(w)+'.')+'<div class="panel"><p>This view stays as it works today'+(f==='off'?', hidden from the menu until tracing is switched on':'')+'. The sample shows only the screens that change: <a href="#home">Home</a>, <a href="#estate">Estate map</a>, <a href="#app-artifactory">App Map tab</a>, <a href="#problems">Problems</a>, <a href="#alerts">Alerts</a> and <a href="#reports">Morning digest</a>.</p><p class="note">Every view also gets the freshness badge and Copy link.</p></div>';
+  return V.home();
+}
+
+/* ---------- router ---------- */
+let cur='';
+function render(){
+  const h=(location.hash||'#home').slice(1);
+  if(h!==cur&&h.startsWith('app-'))mapState={sel:null,blast:false,t:0};
+  cur=h;
+  drawNav(h.startsWith('app-')?'apps':h.startsWith('correlation')?'correlation':h);
+  const m=$('#main');
+  if(h.startsWith('app-'))m.innerHTML=V.app(h.slice(4));
+  else if(h.startsWith('correlation-'))m.innerHTML=V.corrApp(h.slice(12));
+  else if(V[h])m.innerHTML=V[h]();
+  else m.innerHTML=stub(h);
+  $('#askctx').textContent='Context: '+(h.startsWith('app-')?(APP[h.slice(4)]?.name||h):h.startsWith('correlation-')?'Correlation, '+(APP[h.slice(12)]?.name||h):h)+', '+env+', last 1 h';
+  $('#nav').classList.remove('open');
+  if(h==='review')updCount();
+}
+function updCount(){const n=Object.keys(R).filter(k=>k!=='notes'&&R[k]).length;const c=$('#revcount');if(c)c.textContent=n+' of '+(VIEWS.length+ADDS.length)+' decided'}
+function redrawMap(){
+  const h=cur;if(!h.startsWith('app-'))return;const a=APP[h.slice(4)];
+  $('#mapbox').innerHTML=mapSVG(a,mapState);$('#side').innerHTML=nodeInfo(a,mapState.sel);
+}
+const toast=t=>{const e=$('#toast');e.textContent=t;e.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>e.classList.remove('on'),2200)};
+document.addEventListener('click',e=>{
+  const n=e.target.closest('.node');
+  if(n&&cur.startsWith('app-')){mapState.sel=n.dataset.id;redrawMap();return}
+  if(n&&cur.startsWith('correlation')){const id=cur.startsWith('correlation-')?cur.slice(12):'artifactory';corrSel[id]=n.dataset.id;const sy=scrollY;$('#main').innerHTML=V.corrApp(id);scrollTo(0,sy);return}
+  const tr=e.target.closest('tr[data-go]');if(tr&&!e.target.closest('a')){location.hash=tr.dataset.go;return}
+  const b=e.target.closest('button[data-t]');if(b){toast(b.dataset.t);return}
+});
+document.addEventListener('keydown',e=>{const n=e.target.closest&&e.target.closest('.node');if(n&&(e.key==='Enter'||e.key===' ')){e.preventDefault();n.dispatchEvent(new MouseEvent('click',{bubbles:true}))}});
+document.addEventListener('change',e=>{
+  if(e.target.id==='blast'){mapState.blast=e.target.checked;redrawMap()}
+  if(e.target.dataset&&e.target.dataset.k){R[e.target.dataset.k]=e.target.value;save();updCount()}
+});
+document.addEventListener('input',e=>{
+  if(e.target.id==='tslider'){mapState.t=3-Number(e.target.value);$('#tlabel').textContent=['now','1 h ago','6 h ago','24 h ago'][mapState.t];redrawMap()}
+  if(e.target.id==='notes'){R.notes=e.target.value;save()}
+});
+document.addEventListener('click',async e=>{
+  if(e.target.id==='copyrev'){const t=revText();const o=$('#revout');o.style.display='block';o.value=t;try{await navigator.clipboard.writeText(t);toast('Decisions copied')}catch(err){o.select();toast('Select the text below and copy it')}}
+  if(e.target.id==='clearrev'){R={};save();render()}
+});
+$('#copylink').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(location.href);toast('Link to this view copied')}catch(err){toast('Copy the address bar to share this view')}});
+$('#askbtn').addEventListener('click',()=>$('#drawer').classList.add('on'));
+$('#askclose').addEventListener('click',()=>$('#drawer').classList.remove('on'));
+$('#burger').addEventListener('click',()=>$('#nav').classList.toggle('open'));
+for(const [id,v] of [['#envP','PROD'],['#envS','STG']])$(id).addEventListener('click',()=>{env=v;$('#envP').setAttribute('aria-pressed',v==='PROD');$('#envS').setAttribute('aria-pressed',v==='STG');render();toast('Showing '+v+' (sample data is the same)')});
+$('#q').addEventListener('keydown',e=>{if(e.key==='Enter'){const q=e.target.value.toLowerCase();const a=APPS.find(x=>x.name.toLowerCase().includes(q)||x.id.includes(q));if(a)location.hash='app-'+a.id;else toast('Sample search knows app names only')}});
+addEventListener('hashchange',render);
+render();
+}
+</script>
+</body>
+</html>

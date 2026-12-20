@@ -107,7 +107,21 @@ def main(argv: list[str] | None = None) -> int:
     demo_purge_p.add_argument("--env-file", type=Path, default=None)
     demo_purge_p.add_argument("--metrics", action="store_true")
 
+    hash_p = sub.add_parser("hash-password", help="Generate a scrypt password hash for config/local-users.yaml")
+    hash_p.add_argument("--password", default=None, help="Plaintext password (prompts if omitted)")
+
+    paths_p = sub.add_parser("paths", help="Export derived network connectivity paths for firewall requests")
+    paths_p.add_argument("--export", dest="export_file", type=Path, required=True, help="Output CSV path")
+
     args = parser.parse_args(argv)
+    if args.command == "hash-password":
+        import getpass
+        from sentinel.auth.ldap import hash_password
+
+        pw = args.password if args.password is not None else getpass.getpass("Password: ")
+        print(hash_password(pw))
+        return 0
+
     settings = Settings()
     # Never load demo_inventory_dir for agent/probe CLI commands.
     store = InventoryStore(settings.inventory_dir)
@@ -121,6 +135,20 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "render-gateway":
         cfg = render_gateway_config(store.current, settings, switches=_cli_switches(settings, store))
         args.out.write_text(cfg, encoding="utf-8")
+        return 0
+
+    if args.command == "paths":
+        import csv
+        from sentinel.inventory.paths import derive_paths
+
+        all_paths = derive_paths(store.current)
+        args.export_file.parent.mkdir(parents=True, exist_ok=True)
+        with args.export_file.open("w", encoding="utf-8", newline="") as fh:
+            writer = csv.writer(fh)
+            writer.writerow(["id", "from", "to", "host", "port", "protocol", "expect", "source"])
+            for p in all_paths:
+                writer.writerow([p.id, p.src, p.dst, p.host, p.port or "", p.protocol, p.expect, p.source])
+        print(f"Exported {len(all_paths)} path(s) to {args.export_file}")
         return 0
 
     if args.command == "backup":

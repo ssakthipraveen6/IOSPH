@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { apiFetch } from "../../api/client";
 import { DataTable } from "../../shared/DataTable";
 import { readApiError, useApi } from "../../shared/useApi";
+import { useRole } from "../../shared/useRole";
 import { ViewFrame } from "../../shared/ViewFrame";
 import { inputStyle } from "../../shared/styles";
 
@@ -41,6 +42,7 @@ function ruleColumns() {
 
 export function AlertRulesView() {
   const [params] = useSearchParams();
+  const canEdit = useRole().atLeast("operator");
   const { data, error, loading, reload } = useApi<{ rules?: RuleRow[]; builtin?: RuleRow[] }>("/api/alerts/rules");
   const rules = data?.rules ?? [];
   const builtin = data?.builtin ?? [];
@@ -107,7 +109,7 @@ export function AlertRulesView() {
       loading={loading && !data}
       error={error}
       actions={
-        !showForm && (
+        canEdit && !showForm && (
           <button type="button" onClick={() => setShowForm(true)} style={{ ...inputStyle, cursor: "pointer" }}>
             Add rule
           </button>
@@ -121,7 +123,7 @@ export function AlertRulesView() {
         </div>
       )}
 
-      {showForm && (
+      {canEdit && showForm && (
         <form
           aria-label="New alert rule"
           onSubmit={(e) => {

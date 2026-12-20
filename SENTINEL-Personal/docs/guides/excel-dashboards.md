@@ -1,12 +1,13 @@
-# Excel App Dashboards
+# Excel & CSV App Dashboards
 
-SENTINEL's **App dashboards** view renders charts from one `.xlsx` workbook per application in `SENTINEL_EXCEL_DASHBOARDS_DIR`.
+SENTINEL's **App dashboards** view renders charts from one `.xlsx` workbook or `.csv` file per application in `SENTINEL_EXCEL_DASHBOARDS_DIR`.
 
 ## One file per app
 
-- File name: `<app id>.xlsx` matching the app id in the inventory (for example `jenkins.xlsx`, `bitbucket.xlsx`).
-- Only `.xlsx` files are read. `.xls` and `.xlsm` (macro-enabled) workbooks are refused.
+- File name: `<app id>.xlsx` or `<app id>.csv` matching the app id in the inventory (for example `jenkins.xlsx`, `bitbucket.csv`).
+- `.xlsx` and `.csv` files are supported. `.xls` and `.xlsm` (macro-enabled) workbooks are refused.
 - Excel lock files (`~$jenkins.xlsx`) and dot-files (`.hidden.xlsx`) are ignored.
+- For `.csv` files, the file is read as a single sheet named after the file stem, and numeric strings are automatically parsed as numbers.
 
 ## Data sheets
 
@@ -26,7 +27,7 @@ Add a `_charts` sheet to define specific charts (one row per chart):
 | `chart` | yes | unique id (`a-z`, `0-9`, `-`) | none |
 | `title` | no | display title | sheet name |
 | `sheet` | yes | data sheet name | none |
-| `type` | no | `line`, `bar`, `pie`, `stat`, `table` | `line` when `x` is a date column, else `bar` |
+| `type` | no | `line`, `bar`, `pie`, `donut`, `stat`, `table` | `line` when `x` is a date column, else `bar` |
 | `x` | no | header used for labels or time | first column |
 | `y` | no | comma-separated headers to plot | all numeric columns except `x` |
 | `sort_by` | no | header to sort by | sheet row order |
@@ -35,6 +36,10 @@ Add a `_charts` sheet to define specific charts (one row per chart):
 | `unit` | no | unit label (`%`, `ms`, `builds`, etc.) | empty |
 
 Any data sheet not named by a `_charts` row automatically becomes one chart using the defaults above.
+
+## External chart config (`config/excel-charts.yaml`, optional)
+
+If you do not want to modify exported `.xlsx` or `.csv` reports to add a `_charts` sheet, define chart types externally in `config/excel-charts.yaml` (keyed by `<app id>`). Each entry uses the same columns as `_charts` (`chart`, `title`, `sheet`, `type`, `x`, `y`, `sort_by`, `sort_dir`, `top_n`, `unit`).
 
 ## Limits
 

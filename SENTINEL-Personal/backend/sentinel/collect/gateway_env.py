@@ -29,6 +29,12 @@ def gateway_secret_map(settings, inventory) -> dict[str, str]:
         if comp.kind != "database":
             continue
         app_id, comp_id = cid.split("/", 1)
+        app = inventory.apps.get(app_id)
+        # Same rule as render_gateway_config: a database switched off in YAML (itself or its
+        # app) gets no receiver, so its password is not needed. In prod a missing secret
+        # stops the gateway, so asking for these would block one-app-at-a-time rollouts.
+        if not comp.enabled or (app is not None and not app.enabled):
+            continue
         wanted[db_env_key(app_id, comp_id)] = db_secret_name(app_id, comp_id, comp.secret)
     return wanted
 

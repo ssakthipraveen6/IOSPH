@@ -5,7 +5,7 @@
 **Goal:** SENTINEL runs in staging for two weeks without surprises, then goes live in production. After this plan:
 - every `FILL-...` value in `config/sentinel.env` and every example host in the inventory is replaced with a real one
 - every secret is read from CyberArk CCP, none from a file or an environment variable
-- every network flow in `infra/deploy/PORTS.md` is open and `sentinel.cli doctor` passes on both VMs
+- every network flow in the ports list for your inventory (`sentinel.cli ports`, saved as `PORTS-stg.md` / `PORTS-prod.md`) is open and `sentinel.cli doctor` passes on both VMs
 - ClickHouse, AI, ServiceNow and LDAP, which could not be tested in the cloud validation, are tested for real in staging
 - backups are restored once on purpose, and the restore is timed
 - the Playwright browser suite and the read-only production check pass
@@ -21,7 +21,8 @@
 | Quick end-to-end check after install or upgrade | `python -m sentinel.cli smoke --url https://<sentinel-url>` |
 | Check the inventory files | `python -m sentinel.cli inventory check <dir>` |
 | Plan agent waves and render host configs | `python -m sentinel.cli agents waves` / `agents render` |
-| Ports for the firewall team | `infra/deploy/PORTS.md` (from `python -m sentinel.cli ports`) |
+| Ports for the firewall team | `python -m sentinel.cli ports` with your settings and inventory (`infra/deploy/PORTS.md` is the list for the example inventory; a test keeps it current); `sentinel.cli paths --export <file.csv>` exports connectivity paths for firewall requests |
+| Remove demo data & UI button | `python scripts/remove-demo.py` (dry-run), then `--apply` once STG/PROD is live |
 | Offline bundle with checksums | `infra/deploy/build-bundle.ps1` and `infra/deploy/versions.json` |
 | Windows install, upgrade with rollback | `infra/pre-req/01-windows-services/install.ps1`, `upgrade.ps1` (`pre-req/...` inside bundle) |
 | ClickHouse on RHEL 9 | `infra/pre-req/03-clickhouse-rhel/install-rhel.sh` |
@@ -48,7 +49,7 @@
 - [ ] Confirm the Avi VIP and DNS name (already ordered), one per environment, for the UI on port 8443 and the ingest VIP on port 4318.
 - [ ] Confirm the NAS share for backups and the log archive.
 - [ ] TLS certificates from your company CA for: the SENTINEL URL, the ingest VIP, both Windows VMs, both ClickHouse nodes. Put the CA chain in `corp-ca.pem`.
-- [ ] Raise the firewall request from `infra/deploy/PORTS.md`. Generate it fresh first (from `backend\` with `SENTINEL_INVENTORY_DIR=..\inventory` and `SENTINEL_CONFIG_FILE=..\config\sentinel.env`): `python -m sentinel.cli ports > ..\infra\deploy\PORTS.md`.
+- [ ] Raise the firewall request from the ports list for your settings and inventory (from `backend\` with `SENTINEL_INVENTORY_DIR=..\inventory` and `SENTINEL_CONFIG_FILE=..\config\sentinel.env`): `python -m sentinel.cli ports | Out-File -Encoding utf8 ..\infra\deploy\PORTS-stg.md` (then `PORTS-prod.md` with the production settings). Use `Out-File`: `>` in Windows PowerShell 5.1 writes UTF-16. Do not overwrite `infra/deploy/PORTS.md`: a test compares it with the example inventory. Apps and components switched off with `enabled: false` are left out; custom check scripts and Jenkins controllers found at run time are not, so add their hosts by hand.
 
 ### Task 2 (Ops): Create the AD groups and service accounts
 
@@ -65,7 +66,7 @@
 ### Task 3 (Ops): Put every secret in CyberArk
 
 - [ ] Create the CyberArk application ID and safe for SENTINEL (staging and production apart).
-- [ ] Create one object for each name in `config/secrets.yaml`. Fix the `app_id` and `safe` there if yours differ.
+- [ ] Create one object for each name in `config/secrets.yaml`. Fix the `app_id` and `safe` there if yours differ. On the servers the file is `C:\sentinel\config\secrets.yaml`: `install.ps1` copies it there on the first install and never overwrites it, so later changes go into that copy.
 - [ ] Issue the CCP client certificate for each Windows VM, and the agent certificate for the hosts (`SENTINEL_AGENT_CCP_APP_ID`, `SENTINEL_AGENT_CCP_SAFE`).
 - [ ] Set `SENTINEL_SECRET_PROVIDER=ccp` in staging and production.
 - **Done when:** `python -m sentinel.cli setup-check` shows no missing secret, and no `SENTINEL_SECRET_...` variable is set on any VM.
@@ -108,15 +109,15 @@
 ### Task 7 (Ops): ClickHouse on RHEL 9
 
 - [ ] Run `infra/pre-req/03-clickhouse-rhel/install-rhel.sh` on both nodes and on the Keeper VM, with `clickhouse.env` filled from `clickhouse.env.example`.
-- [ ] Check that both replicas see each other and that the `otel_logs` table exists on the `sentinel` cluster.
+- [ ] Check that both replicas see each other and that the `otel_logs` table exists on the `sentinel` cluster. Flows: both nodes to Keeper on 9281 (TLS), and node to node on 9009 (replicas copy data parts); both are in the ports list.
 - [ ] Check TLS on port 8443 with the company CA.
 - [ ] Check the users: the gateway writes with `clickhouse-write-password`, the API reads with `clickhouse-password`.
 
 ### Task 8 (Ops): SENTINEL on both Windows VMs
 
 - [ ] Unpack the offline bundle on each Windows VM and run `.\pre-req\01-windows-services\install.ps1` (source: `infra/pre-req/01-windows-services/install.ps1`) on VM 1, then VM 2. It installs the API, the worker, the otelcol gateway and VictoriaMetrics as Windows services.
-- [ ] Run the database migrations once (automatically run by `install.ps1`; if manual, load `sentinel.env` into process env first so `alembic` reads the right `SENTINEL_DATABASE_URL`): `alembic upgrade head` (from `C:\sentinel\current\backend`).
-- [ ] Point the Avi pool for the UI at both VMs on 8443, with unauthenticated health check `GET /livez` (never `/api/health`, which requires login and returns `401`). Use TCP monitor `4318` for the ingest VIP.
+- [ ] Run the database migrations once (`install.ps1` does it). By hand: `..\venv\Scripts\python.exe -m alembic upgrade head` from `C:\sentinel\current\backend` (current head includes `0030_alerts_open_component` and `0031_alert_noise`). It reads `C:\sentinel\config\sentinel.env` by itself (or the file in `SENTINEL_CONFIG_FILE`) and the database password from CyberArk, like the services.
+- [ ] Point the Avi pool for the UI at both VMs on 8443, with unauthenticated health check `GET /livez` (never `/api/health`, which requires login and returns `401`). Use TCP monitor `4318` for the ingest VIP. Raise the Avi (or IIS) request body limit to at least `SENTINEL_EXCEL_MAX_UPLOAD_MB` (default `500` MB) and idle timeout to at least `300 s` for `/api/excel-dashboards/upload`.
 - [ ] Run `python -m sentinel.cli doctor` on each VM.
 - **Done when:** `doctor` is green on both VMs and `smoke --url https://<staging-url>` passes.
 

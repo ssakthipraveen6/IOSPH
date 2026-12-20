@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { apiFetch } from "../api/client";
 import { readApiError } from "./useApi";
+import { useRole } from "./useRole";
 
 interface FixRequestButtonProps {
   componentId: string;
@@ -19,6 +20,7 @@ export function FixRequestButton({
   onRequested,
 }: FixRequestButtonProps) {
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  const canRequest = useRole().atLeast("operator");
 
   async function submit() {
     setStatus(null);
@@ -34,6 +36,10 @@ export function FixRequestButton({
     const body = (await r.json().catch(() => ({}))) as { duplicate?: boolean };
     setStatus({ ok: true, text: body.duplicate ? "This action already has an open request." : "Request sent for approval." });
     onRequested?.();
+  }
+
+  if (!canRequest) {
+    return <span style={{ fontSize: 12, color: "var(--muted)" }}>Operator role needed</span>;
   }
 
   return (

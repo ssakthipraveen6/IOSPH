@@ -83,6 +83,7 @@ def list_checks(
                 "message": (reasons.get(cid) if st and st.status in ("critical", "warning") else None)
                 or (st.reason if st else None),
                 "success_24h_pct": history.get(cid),
+                "down_kind": st.down_kind if st else None,
             }
         )
     return {"checks": rows}

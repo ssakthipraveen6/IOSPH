@@ -5,7 +5,9 @@ import { EmptyState } from "../../shared/EmptyState";
 import { EntityLink } from "../../shared/EntityLink";
 import { readApiError, useApi } from "../../shared/useApi";
 import { useFixRun } from "../../shared/useFixRun";
+import { useRole } from "../../shared/useRole";
 import { ViewFrame } from "../../shared/ViewFrame";
+import { labelFor } from "../../shared/labels";
 
 interface CatalogueAction extends Record<string, unknown> {
   component_id: string;
@@ -15,6 +17,8 @@ interface CatalogueAction extends Record<string, unknown> {
   type: string;
   risk: string;
   target: string;
+  /** false for entries of action-templates.yaml: they run only when an app's fix action references them. */
+  requestable?: boolean;
 }
 
 interface FixApprovalRow extends Record<string, unknown> {
@@ -36,6 +40,7 @@ export function FixActionsView() {
   const { runOutputs, runError, runFix } = useFixRun(() => approvals.reload());
   const me = useApi<{ user?: { username: string; role: string } }>("/api/auth/me");
   const isAdmin = me.data?.user?.role === "admin";
+  const canAct = useRole().atLeast("operator");
 
   async function resetLimit(componentId: string, actionId: string) {
     setNotice(null);
@@ -92,13 +97,25 @@ export function FixActionsView() {
           rows={actions}
           columns={[
             { key: "app", label: "App", render: (r) => <EntityLink kind="app" id={r.app} /> },
-            { key: "component_id", label: "Component", render: (r) => <EntityLink kind="component" id={r.component_id} /> },
+            {
+              key: "component_id",
+              label: "Component",
+              render: (r) =>
+                r.requestable === false ? <span>Template library</span> : <EntityLink kind="component" id={r.component_id} />,
+            },
             { key: "title", label: "Action" },
             { key: "risk", label: "Risk" },
             {
               key: "action_id",
               label: "",
-              render: (r) => (
+              render: (r) =>
+                !canAct ? (
+                  <span style={{ fontSize: 12, color: "var(--muted)" }}>Operator role needed</span>
+                ) : r.requestable === false ? (
+                  <span style={{ fontSize: 12, color: "var(--muted)" }} title="Add template: <id> and params to a fix action in the app YAML">
+                    Template, used from app YAML
+                  </span>
+                ) : (
                 <button
                   type="button"
                   onClick={() => void requestFix(r.component_id, r.action_id)}
@@ -147,7 +164,7 @@ export function FixActionsView() {
               label: "Approvals",
               render: (r) =>
                 r.approvals && r.approvals.length > 0
-                  ? r.approvals.map((a) => `${a.by} (${a.role})`).join(", ")
+                  ? r.approvals.map((a) => `${a.by} (${labelFor("role", a.role)})`).join(", ")
                   : "none",
             },
             {
@@ -157,7 +174,7 @@ export function FixActionsView() {
                 const out = runOutputs[r.id];
                 return (
                   <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                    {r.state === "approved" && (
+                    {canAct && r.state === "approved" && (
                       <button
                         type="button"
                         onClick={() => void runFix(r.id)}
@@ -195,7 +212,7 @@ export function FixActionsView() {
                     )}
                     {out && (
                       <span style={{ fontSize: 12, color: "var(--muted)" }}>
-                        {out.state}
+                        {labelFor("approval_state", out.state)}
                         {out.output_tail ? `: ${out.output_tail}` : ""}
                       </span>
                     )}

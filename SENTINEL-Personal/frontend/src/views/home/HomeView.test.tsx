@@ -85,4 +85,41 @@ describe("HomeView", () => {
     );
     expect(await screen.findByText("Metrics store unreachable. Health shown as no data.")).toBeVisible();
   });
+
+  it("golden path from golden-path.yaml is shown in order with status and map links", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async (url: string) =>
+        new Response(
+          JSON.stringify(
+            url.startsWith("/api/infra/console-overview")
+              ? {
+                  chain_name: "Delivery path",
+                  chain: [
+                    { name: "Bitbucket", sub: "scm", p95: "healthy", app: "bitbucket", status: "healthy" },
+                    { name: "Jenkins", sub: "ci", p95: "critical", app: "jenkins", status: "critical" },
+                    { name: "Artifactory", sub: "artifact_repository", p95: "healthy", app: "artifactory", status: "healthy" },
+                  ],
+                }
+              : { apps: [], issues: [], degraded: false }
+          ),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        )
+      )
+    );
+    render(
+      <MemoryRouter>
+        <HomeView />
+      </MemoryRouter>
+    );
+    const strip = await screen.findByTestId("golden-path-order");
+    expect(strip).toHaveTextContent("Golden path: Delivery path");
+    const links = Array.from(strip.querySelectorAll("a"));
+    expect(links.map((a) => a.getAttribute("href"))).toEqual([
+      "/apps/bitbucket?tab=map",
+      "/apps/jenkins?tab=map",
+      "/apps/artifactory?tab=map",
+    ]);
+    expect(strip.textContent).toMatch(/Bitbucket.*→.*Jenkins.*Critical.*→.*Artifactory/);
+  });
 });

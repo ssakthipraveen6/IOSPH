@@ -26,6 +26,17 @@ interface DashboardItem {
   panels: Array<{ title: string; queries: string[]; kind: string; unit: string }>;
 }
 
+/** Starter queries; one is offered only when its metric exists in this environment. */
+const EXAMPLE_QUERIES: Array<{ label: string; metric: string; query: string }> = [
+  { label: "URL response time by app", metric: "url_response_ms", query: "avg by (sentinel_app) (url_response_ms)" },
+  { label: "CPU by app", metric: "system_cpu_utilization_ratio", query: "avg by (sentinel_app) (system_cpu_utilization_ratio{state!=\"idle\"})" },
+  { label: "Fullest disk by app", metric: "system_filesystem_utilization_ratio", query: "max by (sentinel_app) (system_filesystem_utilization_ratio)" },
+  { label: "Jenkins build queue", metric: "jenkins_queue_length", query: "sum by (sentinel_app) (jenkins_queue_length)" },
+  { label: "Artifactory storage used %", metric: "artifactory_storage_used_pct", query: "max by (sentinel_app) (artifactory_storage_used_pct)" },
+  { label: "Certificate days left", metric: "url_cert_days_left", query: "min by (sentinel_app) (url_cert_days_left)" },
+  { label: "Avi VIP response time", metric: "avi_vs_response_ms", query: "max by (sentinel_component) (avi_vs_response_ms)" },
+];
+
 function formatLabels(labels: Record<string, string>): string {
   const parts = Object.entries(labels).map(([k, v]) => `${k}=${v}`);
   return parts.length > 0 ? parts.join(", ") : "series";
@@ -49,13 +60,16 @@ export function MetricsView() {
     .filter((n) => !query || n.toLowerCase().includes(query.toLowerCase()))
     .slice(0, 50);
 
-  async function runQuery() {
-    if (!query.trim()) return;
+  const knownNames = new Set(namesApi.data?.names ?? []);
+  const examples = EXAMPLE_QUERIES.filter((e) => knownNames.has(e.metric));
+
+  async function runQuery(text: string = query) {
+    if (!text.trim()) return;
     setLoading(true);
     setError(null);
     setSaveNotice(null);
     const params = new URLSearchParams({
-      q: query.trim(),
+      q: text.trim(),
       from: from.toISOString(),
       to: to.toISOString(),
     });
@@ -151,6 +165,26 @@ export function MetricsView() {
         </button>
       </div>
 
+      {examples.length > 0 && (
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", fontSize: 12 }}>
+          <span style={{ color: "var(--muted)" }}>Examples:</span>
+          {examples.map((e) => (
+            <button
+              key={e.query}
+              type="button"
+              title={e.query}
+              onClick={() => {
+                setQuery(e.query);
+                void runQuery(e.query);
+              }}
+              style={{ padding: "3px 8px", borderRadius: 12, border: "1px solid var(--line)", background: "var(--panel)", color: "var(--text)", cursor: "pointer", fontSize: 12 }}
+            >
+              {e.label}
+            </button>
+          ))}
+        </div>
+      )}
+
       {saveNotice && (
         <div role="status" style={{ color: "var(--ok)", fontSize: 13 }}>
           {saveNotice}
@@ -183,7 +217,7 @@ export function MetricsView() {
       )}
 
       {allSeries.length === 0 && !loading ? (
-        <EmptyState message="Enter a PromQL query and click Run to inspect metrics." />
+        <EmptyState message={examples.length > 0 ? "Pick an example above, or enter a PromQL query and click Run." : "Enter a PromQL query and click Run to inspect metrics."} />
       ) : showTable ? (
         <div style={{ overflowX: "auto" }}>
           <DataTable

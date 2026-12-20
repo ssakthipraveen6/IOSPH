@@ -20,7 +20,25 @@ PACK_NAMES = [
     "nexusiq",
     "fortify",
     "generic",
+    "aquasec",
+    "argocd",
+    "argoworkflows",
+    "internal_service",
+    "performancecenter",
 ]
+
+
+_PROMQL_WORDS = {"max", "min", "sum", "avg", "count", "by", "without", "on", "ignoring", "group_left", "group_right",
+                 "and", "or", "unless", "rate", "irate", "increase", "label_replace", "time", "abs", "bool",
+                 "max_over_time", "min_over_time", "avg_over_time", "offset", "topk", "bottomk", "absent"}
+
+
+def _metric_names(query: str) -> set[str]:
+    """Metric names in a PromQL query (identifiers that are not functions, keywords or label names)."""
+    q = re.sub(r'\{[^}]*\}', " ", query)              # drop label matchers
+    q = re.sub(r'\b(?:by|without|on|ignoring|group_left|group_right)\s*\([^)]*\)', " ", q)  # label lists
+    names = set(re.findall(r'\b([a-z_][a-z0-9_]*)\b(?!\s*\()', q))
+    return {n for n in names if n not in _PROMQL_WORDS}
 
 
 @pytest.mark.parametrize("name", PACK_NAMES)
@@ -38,26 +56,29 @@ def test_pack_contract_real_endpoints_and_no_literal_versions(name: str):
         produced_by_collector = set()
 
     pack = pack_for(name)
+    app_slug = name.replace("_", "-")
     # Every pack gets the built-in "API unreachable" rule; its own rules.yaml may add more.
-    probe_app = AppFile(app=name, name=name, owner_group="x", snow_ci="CI-X", pack=name)
+    probe_app = AppFile(app=app_slug, name=name, owner_group="x", snow_ci="CI-X", pack=name)
     down = app_down_rules(probe_app, pack.key_signals(probe_app))
     assert len(pack.default_rules()) + len(down) >= 1
-    assert all(f'sentinel_app="{name}"' in r.query for r in down)
+    assert all(f'sentinel_app="{app_slug}"' in r.query for r in down)
 
     # 500 error -> pack_up{state="error"}
     http_500 = httpx.Client(transport=httpx.MockTransport(lambda _r: httpx.Response(500, text="err")))
     app = AppFile(
-        app=name,
+        app=app_slug,
         name=name.title(),
         owner_group="ops",
         snow_ci=f"CI-{name.upper()}",
         components=[Component(id="url", kind="url", name="Web", owner_group="ops", hosts=["https://app.local"], secret="tok")],
     )
     err_samples = pack.poll(app, http_500, lambda _k: "user:pass")
-    assert len(err_samples) == 1
-    assert err_samples[0].name == "pack_up"
-    assert err_samples[0].value == 0.0
-    assert err_samples[0].labels.get("state") == "error"
+    up = [s for s in err_samples if s.name == "pack_up"]
+    assert len(up) == 1
+    assert up[0].value == 0.0
+    assert up[0].labels.get("state") == "error"
+    # A pack may also mark its own node down (e.g. nexusiq_node_up=0), never anything "up".
+    assert all(s.value == 0.0 for s in err_samples)
 
     # 401 -> auth_failed and sent Authorization header
     seen_auth = []
@@ -68,9 +89,10 @@ def test_pack_contract_real_endpoints_and_no_literal_versions(name: str):
 
     http_401 = httpx.Client(transport=httpx.MockTransport(auth_handler))
     auth_samples = pack.poll(app, http_401, lambda _k: "user:pass")
-    assert len(auth_samples) == 1
-    assert auth_samples[0].name == "pack_up"
-    assert auth_samples[0].labels.get("state") == "auth_failed"
+    auth_up = [s for s in auth_samples if s.name == "pack_up"]
+    assert len(auth_up) == 1
+    assert auth_up[0].labels.get("state") == "auth_failed"
+    assert all(s.value == 0.0 for s in auth_samples)
     assert any(a for a in seen_auth), f"{name} sent no Authorization header"
 
     # Signals and rules metrics must be produced by poll() or PRODUCED_BY_COLLECTOR
@@ -94,7 +116,8 @@ def test_pack_contract_real_endpoints_and_no_literal_versions(name: str):
     allowed = polled_names | produced_by_collector
 
     for rule in pack.default_rules():
-        assert rule.query in allowed, f"{name} rule {rule.id} query '{rule.query}' not in {allowed}"
+        for metric in _metric_names(rule.query):
+            assert metric in allowed, f"{name} rule {rule.id} reads '{metric}', which nothing produces ({allowed})"
 
 
 def test_jenkins_real_endpoints_and_header_version():

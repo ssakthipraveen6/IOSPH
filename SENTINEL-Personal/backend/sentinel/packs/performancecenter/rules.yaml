@@ -1,0 +1,10 @@
+- id: performancecenter-pack-down
+  name: Performance Center API unreachable
+  kind: threshold
+  query: pack_up
+  op: '<'
+  threshold: 1
+  for_s: 300
+  severity: critical
+  scope:
+    app: performancecenter

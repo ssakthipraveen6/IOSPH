@@ -4,10 +4,10 @@
 
 1. Copy `inventory/apps/_TEMPLATE.yaml` to `inventory/apps/<app>.yaml`.
 2. Fill in `app` (lowercase slug), `name`, `owner_group`, `snow_ci` (CI name as shown in ServiceNow, or its 32-hex `sys_id`), `category`, `tier`, and `regions`.
-3. Add `components` (URLs, databases, Avi virtual services, NAS shares) and `shared` references to items in `inventory/shared.yaml`.
+3. Add `components` (URLs, databases, Avi virtual services, NAS shares) and `shared` references to items in `inventory/shared.yaml`. Optional per-component `freshness_seconds:` overrides the global staleness window for that component.
 4. Validate locally before committing:
    ```powershell
-   sentinel inventory check inventory-example
+   sentinel inventory check ../inventory          # from backend\; the examples are in ../fixtures/inventory-example
    ```
 
 ## Adding a Node Group
@@ -267,3 +267,200 @@ OS names are shortened to `Windows Server 2016`, `RHEL 9` and so on; end of supp
 ## Inventory drift
 
 The Inventory page lists where what SENTINEL sees differs from the files (`GET /api/inventory/drift`): Avi pool members that are in no hosts file or only under another app, VIPs with no pool members found, hosts sending agent data that are in no app, listed hosts that never reported or went silent, stale discovered links, and things shared by several apps. Fix the files in Git; the next reload clears the finding.
+
+## DR and restore tests (`dr-tests.yaml`, optional)
+
+The Leadership view shows the last DR switchover or restore test per app. Record each test in
+`inventory/dr-tests.yaml` (next to `shared.yaml`). No file means the view says "Not recorded".
+An app is OK when its latest test passed, met its RTO and RPO targets (when given) and is not
+older than `max_age_days` (default 180). A bad file is reported on the view; nothing else breaks.
+
+```yaml
+max_age_days: 180
+tests:
+  - app: jenkins            # app id from apps/<app>.yaml
+    date: 2026-08-14
+    kind: dr                # dr | restore
+    passed: true
+    rto_target_min: 240     # optional, minutes
+    rto_actual_min: 190
+    rpo_target_min: 60
+    rpo_actual_min: 40
+    notes: "Switched to site B; 32 agents reconnected"
+```
+
+## Shared infra other teams own (Leadership > Shared infra)
+
+Every item in `shared.yaml` is watched by default from our side, and the apps that use it come
+from each app's `shared:` list and `depends_on: ["shared/<id>"]`. Keep `owner_group` and
+`snow_ci` correct: `owner_group` is the team the draft incident goes to, and `snow_ci` is how
+SENTINEL finds that team's ServiceNow incidents on the item. An incident on a shared item is
+counted against it when one of these is true (each incident counted once):
+
+1. SENTINEL's problem had the shared item as root cause and hit one of our apps.
+2. A ServiceNow incident on the item's `snow_ci` opened while an app that uses the item had an alert or an incident (within 60 minutes).
+3. One of our incidents is linked (parent/child) to an incident on the item's `snow_ci`.
+
+Patch SLA used for CVEs on the same view: `SENTINEL_CVE_SLA_CRITICAL_DAYS` (default 15) and `SENTINEL_CVE_SLA_HIGH_DAYS` (default 30).
+
+## Credentials and licences (expiry tracking)
+
+Read-only. SENTINEL never logs or stores secret contents, and PVWA is only asked for
+account properties (the password is never retrieved). Add a `credentials:` list to an app
+YAML; the worker job `credential_expiry` checks each entry and writes
+`sentinel_credential_days_left`, `sentinel_credential_expiry_unknown`,
+`sentinel_credential_rotation_ok` (PVWA only) and `sentinel_credential_mismatch`.
+
+| `expires_from` | Where the date comes from | Needs |
+|---|---|---|
+| `tls` | certificate served at `tls_endpoints` (`host:port`) | network path from the worker |
+| `cyberark_file` | certificate object read through CCP (PEM in the secret field); certificates only | `safe`, `object`; the CCP AppID may read certificate objects only |
+| `cyberark` | PVWA account property | `object`, `SENTINEL_CYBERARK_PVWA_URL`, read-only PVWA user, `SENTINEL_CYBERARK_EXPIRY_PROPERTY` (or per entry `expiry_property`) |
+| `manual` | `expires_at` in the YAML | the date |
+
+`paired_with: <certificate id>` makes a key take its certificate's date. `used_by` lists other
+apps that break when it expires (they show on At risk). For `cyberark_file` with
+`tls_endpoints`, SENTINEL also compares the served certificate with the one in the safe and
+flags "served cert differs" (renewed but not deployed, or the other way round).
+
+Where it shows: **Certificates & licences** (certificates list + Credentials table),
+**Problems > Full-width map > At risk** and **Leadership** (items ending within 14 days).
+`sentinel setup-check` names every entry that cannot give a date yet (unfilled object/safe,
+manual without a date, unknown PVWA property, PVWA URL missing).
+
+Licences: apps whose pack has no licence API (Jenkins/CloudBees, Nexus IQ, Fortify,
+Performance Center) take the date from the YAML:
+
+```yaml
+endpoints:
+  licence:
+    product: CloudBees CI
+    expires_at: 2027-03-31      # from the vendor contract
+```
+
+or from any JSON API with `path` + `expires_field` (see `inventory/apps/_TEMPLATE.yaml`).
+
+## Fix actions: recovery check and rollback note
+
+A fix action can say how to see that it worked and what to do if it did not:
+
+```yaml
+fix_actions:
+  - id: restart-controller
+    title: Restart Jenkins controller service
+    type: winrm
+    target: restart-jenkins.ps1
+    verify:
+      expr: 'max(jenkins_controller_up{sentinel_component="jenkins/controller-1"}) == 1'
+      within_minutes: 10      # 1 to 240, default 10
+    rollback: Start the previous service version from D:\jenkins\backup
+```
+
+After a run that ends "done", SENTINEL runs `expr` every minute. It counts as recovered when the query
+returns at least one series and every value is non-zero (a `== 1` filter that matches, or a plain
+up-metric at 1). Approvals then shows "Recovered after the fix", or after `within_minutes`
+"Did not recover after the fix". If VictoriaMetrics could not be asked at all, it shows "Recovery
+could not be checked", never "recovered". Both bad results are written to the audit log and
+e-mailed to `SENTINEL_MANAGER_EMAILS`. Open alerts stay open on their own, so the problem stays
+on Problems. `rollback` is shown on the approval card; SENTINEL does not run it.
+
+## Jenkins OCs, Nexus IQ nodes and Bitbucket mirrors
+
+**Jenkins with several Operations Centers.** Add one `kind: url` component per OC with
+`role: operations_center` (one Jenkins token for all, as agreed). SENTINEL reads the controllers
+each OC lists, then the agents of every online controller, so build agents need no fixed list:
+
+```yaml
+  - id: oc-1
+    kind: url
+    role: operations_center
+    name: Jenkins OC 1
+    owner_group: devops-platform
+    hosts: ["FILL-https://jenkins-oc1.your-domain"]
+    secret: jenkins-token
+    labels: {oc: oc-1}
+node_groups:
+  - id: win-build
+    role: build_agent
+    os: windows
+    parent: oc-1            # optional: only agents of this OC component
+```
+
+An agent counts in a group when it has no Jenkins labels, or has a label equal to the group `id`
+or its `os` (`windows` / `linux`).
+
+The tier (APS/DEV) comes from the controller name (`SENTINEL_JENKINS_TIER_PATTERNS`). To see which
+controller an agent is configured for even when it is not connected, list the agent script under
+`probe: jenkins_agent_files:` on the agents' node group in the app YAML (it goes into each agent
+host's `probe.json`; FILL example paths are left out). The probe reads the controller URL and agent
+name; it never reads the `-secret`. The Jenkins tab shows "Build agents by controller".
+
+**Nexus IQ active/passive.** One `kind: url` component per node (not the VIP) and the Avi VIP as
+`kind: avi_vs`. The `avi_member` label must be the server name as the Avi pool lists it (host name,
+or IP if the pool uses IPs); without it the URL host is used. `admin_port` is the Dropwizard admin
+port for `/healthcheck` (default 8071).
+
+```yaml
+  - id: node-1
+    kind: url
+    role: primary
+    name: Nexus IQ node 1
+    owner_group: secops
+    hosts: ["FILL-https://nexusiq-node1.your-domain:8070"]
+    admin_port: 8071
+    labels: {avi_member: FILL-nexusiq-node1}
+```
+
+"Serving node down" is critical only for the node the Avi pool has enabled; the passive node
+being down is a warning. Both nodes enabled in the pool is a warning.
+
+Keep the users' URL (the VIP address) as a `kind: url` component with `role: vip`: it is still
+checked as a URL, and it is polled as a Nexus IQ node only until a node URL of the same env is
+filled in.
+
+**Network paths (probe).** SENTINEL works out the paths each server group must reach from the app
+YAML (its URL, database, NAS and Avi VIP, and the URLs of `depends_on_apps`). The probe on the first
+3 servers (sorted by name) of each node group checks them with a TCP connect every run and writes
+`probe_path_up` (1 open, 0 closed). Add, switch off or mark paths that must stay closed in
+`<inventory>/connectivity.yaml`:
+
+```yaml
+paths:
+  - id: build-to-artifactory          # new path
+    from: jenkins/win-build           # app/node-group id
+    to: FILL-artifactory.your-domain:443
+  - id: "auto:jenkins/win-build->jenkins/db:5432"   # switch off a derived path
+    disable: true
+  - id: build-must-not-reach-prod-db  # must stay closed
+    from: jenkins/win-build
+    to: FILL-prod-db.your-domain:1521
+    expect: blocked
+```
+
+Alerts: "Network path down" (critical, 3 min) and "Path that must stay closed is open" (critical,
+2 min). A broken `connectivity.yaml` is ignored (derived paths still go out) and logged.
+
+**Windows/Linux services (probe).** List services under `probe: services:` on a node group; the probe
+writes `probe_service_up` and "Service down" warns after 3 min. FILL names are left out.
+
+```yaml
+node_groups:
+  - id: win-build
+    probe:
+      services: ["jenkins-agent"]
+```
+
+**Not filled in yet.** A component whose address is still a `FILL-...` value is never polled or
+checked and is shown as switched off with the reason "Not filled in yet", so a second node or
+mirror you have not filled in does not turn the app red. `sentinel setup-check` lists it.
+
+**Bitbucket mirrors.** Mirror state comes from each mirror's `/status`; lag is how long ago the
+upstream last heard from the mirror (`mirrorServers`, admin token on the upstream).
+
+<!-- claude-docs-sync-1220 -->
+## Keys added on 20 Dec (short reference)
+
+- `credentials:` item `expiry_ladder_days: [60, 20, 5]` overrides the default ladder (30 warn, 15/7/1 critical) for that item.
+- Node group `probe: { services: [...] }`: services the probe checks (`sc query` / `systemctl is-active`). (`cert_paths:` for Linux PEM files is planned, not built yet.)
+- `<inventory>/connectivity.yaml` `paths:`: add, disable or `expect: blocked` for derived network paths (paths are derived from the inventory automatically).
+- Any value starting `FILL-` means "not filled in yet": the component shows disabled and is never polled.

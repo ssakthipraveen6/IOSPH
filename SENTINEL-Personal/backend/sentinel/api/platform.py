@@ -94,6 +94,50 @@ def get_collectors(
     return {"collectors": rows}
 
 
+# Final plan C3: the gateway's own metrics (written by its prometheus/self pipeline).
+# Name patterns cover the counter names with and without the _total suffix.
+GATEWAY_QUERIES: dict[str, str] = {
+    "queue": 'max by (site) ({__name__="otelcol_exporter_queue_size", sentinel_role="gateway"})',
+    "capacity": 'max by (site) ({__name__="otelcol_exporter_queue_capacity", sentinel_role="gateway"})',
+    "failed": 'sum by (site) (rate({__name__=~"otelcol_exporter_send_failed_.+", sentinel_role="gateway"}[5m]))',
+    "refused": 'sum by (site) (rate({__name__=~"otelcol_.*refused_.+", sentinel_role="gateway"}[5m]))',
+}
+
+
+# The series budget job runs once a day: look back 26 h, not the default 5 min.
+BUDGET_QUERIES: dict[str, str] = {
+    "series": "last_over_time(sentinel_series_by_app[26h])",
+    "over": "last_over_time(sentinel_series_over_budget[26h])",
+}
+# All of the above in ONE VictoriaMetrics call (MetricsQL union + label_set tags each part).
+PLATFORM_EXTRA_QUERY = "union(" + ", ".join(
+    [f'label_set({e}, "sentinel_q", "gw:{k}")' for k, e in GATEWAY_QUERIES.items()]
+    + [f'label_set({e}, "sentinel_q", "budget:{k}")' for k, e in BUDGET_QUERIES.items()]
+) + ")"
+
+
+def _gateway_rows(res: dict) -> list[dict]:
+    """One row per gateway site: queue, failed sends/s, refused items/s and a state."""
+    rows: dict[str, dict] = {}
+    for key in GATEWAY_QUERIES:
+        got = res.get(f"gw:{key}")
+        if isinstance(got, StoreUnavailable) or not got:
+            continue
+        for smp in got:
+            site = smp.labels.get("site") or "unknown"
+            rows.setdefault(site, {"site": site, "queue": None, "capacity": None, "failed_per_s": None, "refused_per_s": None})
+            field = {"failed": "failed_per_s", "refused": "refused_per_s"}.get(key, key)
+            rows[site][field] = round(float(smp.value), 3)
+    out = []
+    for site in sorted(rows):
+        r = rows[site]
+        full = r["queue"] is not None and r["capacity"] and r["queue"] >= 0.8 * r["capacity"]
+        bad = (r["failed_per_s"] or 0) > 0 or (r["refused_per_s"] or 0) > 0
+        r["state"] = "warning" if (full or bad) else "ok"
+        out.append(r)
+    return out
+
+
 @router.get("/api/platform")
 @cached_view(15.0)
 def get_platform(
@@ -122,7 +166,14 @@ def get_platform(
     for i, u in enumerate(ch_urls):
         calls[f"ch:{i}"] = (lambda url=u: _node_up_cached(url, "/ping"))
 
+    calls["extra"] = lambda: metrics.instant(PLATFORM_EXTRA_QUERY)
     res = gather(calls, timeout_s=timeout_s)
+    # Split the one combined answer back into its parts (gw:queue, budget:over, ...).
+    extra = res.pop("extra")
+    for key in [*(f"gw:{k}" for k in GATEWAY_QUERIES), *(f"budget:{k}" for k in BUDGET_QUERIES)]:
+        res[key] = extra if isinstance(extra, StoreUnavailable) else [
+            smp for smp in extra if smp.labels.get("sentinel_q") == key
+        ]
 
     last_runs: dict[str, float] = {}
     failures: dict[str, int] = {}
@@ -130,9 +181,24 @@ def get_platform(
     overruns: dict[str, int] = {}
     breakers = []
     backups = []
+    over_budget: list[dict] = []
     vm_up = not isinstance(res["metrics"], StoreUnavailable)
     if vm_up:
         by_name = res["metrics"]
+        # Final plan C1: apps whose own series count passed series_budget_per_app (daily job).
+        got_series = res.get("budget:series")
+        got_over = res.get("budget:over")
+        series_rows = [] if isinstance(got_series, StoreUnavailable) else (got_series or [])
+        over_rows = [] if isinstance(got_over, StoreUnavailable) else (got_over or [])
+        series_by_app = {s.labels.get("sentinel_app"): s.value for s in series_rows}
+        for s in over_rows:
+            app_id = s.labels.get("sentinel_app")
+            if app_id and s.value >= 1.0:
+                over_budget.append({
+                    "app": app_id,
+                    "series": int(series_by_app.get(app_id) or 0),
+                    "budget": int(getattr(settings, "series_budget_per_app", 20_000)),
+                })
         for s in by_name.get("sentinel_job_last_run_seconds", []):
             j = s.labels.get("job")
             if j:
@@ -203,10 +269,63 @@ def get_platform(
         "jobs": jobs,
         "breakers": breakers,
         "backups": backups,
+        "gateways": _gateway_rows(res),
+        "series_over_budget": sorted(over_budget, key=lambda r: -r["series"]),
         "api_requests_total": sum(request.app.state.api_metrics.requests_total.values())
         if hasattr(request.app.state, "api_metrics")
         else 0,
     }
+
+
+def _vm_total_series(url: str, auth: tuple[str, str] | None) -> int | None:
+    """Total series one VictoriaMetrics node stores (``/api/v1/status/tsdb``), None when it cannot be read."""
+    import httpx
+
+    try:
+        r = httpx.get(url.rstrip("/") + "/api/v1/status/tsdb", params={"topN": "1"}, auth=auth, timeout=5.0)
+        r.raise_for_status()
+        return int((r.json().get("data") or {}).get("totalSeries"))
+    except Exception:  # noqa: BLE001 - node down or not VictoriaMetrics: reported as "could not read"
+        return None
+
+
+@router.get("/api/platform/slos")
+@cached_view(30.0)
+def get_platform_slos(
+    request: Request,
+    _user: SessionUser = Depends(require_role(Role.viewer)),
+) -> dict:
+    """SENTINEL's own service levels, measured (final plan E5). Targets: SENTINEL_SELF_SLO_TARGETS."""
+    from sentinel import selfslo, signal_coverage
+    from sentinel.switches import switches_for_request
+
+    metrics: MetricsClient = request.app.state.metrics
+    settings = request.app.state.settings
+    vm_auth = getattr(metrics, "_auth", None)
+    vm_urls = settings.victoria_nodes or [settings.victoria_url]
+    calls: dict = {s.id: (lambda q=s.query: metrics.instant(q)) for s in selfslo.SLOS if s.query}
+    calls["names"] = lambda: set(metrics.metric_names())
+    for i, u in enumerate(vm_urls):
+        calls[f"vm:{i}"] = (lambda url=u: _vm_total_series(url, vm_auth))
+    res = gather(calls, timeout_s=getattr(settings, "store_read_timeout_s", 15.0))
+    names = res.pop("names")
+    coverage = None
+    if not isinstance(names, StoreUnavailable):
+        rows = signal_coverage.coverage(request.app.state.inventory_store.current, names, switches=switches_for_request(request))
+        coverage = signal_coverage.summary(rows)
+    node_series = {}
+    for i, u in enumerate(vm_urls):
+        got = res.pop(f"vm:{i}")
+        node_series[u] = None if isinstance(got, StoreUnavailable) else got
+    slos = selfslo.compute(
+        metrics.instant,
+        dict(getattr(settings, "self_slo_targets", {}) or {}),
+        datetime.now(timezone.utc).timestamp(),
+        coverage,
+        node_series,
+        answers=res,
+    )
+    return {"slos": slos}
 
 
 @router.get("/api/platform/doctor")

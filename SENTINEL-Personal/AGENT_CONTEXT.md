@@ -16,7 +16,8 @@ Load this file at the start of a session to understand the repository structure,
 | :--- | :--- |
 | `backend/` | FastAPI app (`sentinel/main.py`), API routers (`sentinel/api/`), auth, secrets, collectors, correlation, alerts, and `pytest` suite (`backend/tests/`). |
 | `frontend/` | React UI (`src/views/`, `src/shell/`, `src/shared/`, `src/auth/`), Vitest unit tests, and Playwright E2E (`frontend/e2e/`). |
-| `config/` | Runtime config (`sentinel.env`, `sentinel.env.example`), CyberArk mapping (`secrets.yaml`), local staging secrets (`secrets.local.env`, gitignored), log redaction (`redaction.yaml`), probe config (`probe.json`), Excel column filter (`excel-visible-columns.txt`). |
+| `config/` | Runtime config (`sentinel.env`, `sentinel.env.example`), CyberArk mapping (`secrets.yaml`), local staging secrets (`secrets.local.env`, gitignored in root `.gitignore`), log redaction (`redaction.yaml`), probe config (`probe.json`), Excel column filter (`excel-visible-columns.txt`), Excel/CSV chart definitions (`excel-charts.yaml`). |
+| `scripts/` | Maintenance helpers (`scripts/remove-demo.py` to disable/hide/back up demo data once STG/PROD is live). |
 | `inventory/` | Active turnkey estate (`shared.yaml`, `apps/*.yaml`, `hosts/*.ini`, `excel-dashboards/`, `versions/eol.yaml`, `technologies.yaml`, `action-templates.yaml`, `correlation.yaml`, `anomaly.yaml`). |
 | `infra/` | Packaging & server setup (`infra/deploy/build-bundle.ps1`, `PORTS.md`, `versions.json`, `infra/pre-req/` Windows/Ansible/ClickHouse/IIS/ChatOps). |
 | `fixtures/` | Non-prod samples & test fixtures (`inventory-example/`, `inventory-demo/`, `excel-dashboards-example/`, `excel-dashboards-demo/`, `demo/`). |
@@ -102,6 +103,8 @@ Load this file at the start of a session to understand the repository structure,
 2. **Multipart Form Uploads:** `python-multipart` is not in `pyproject.toml`; use raw `await request.body()` + query parameters for binary uploads (see `POST /api/excel-dashboards/upload`).
 3. **Hygiene:** Never commit `config/secrets.local.env`, `*.db`, or `dist-bundle/`. Preserve `docs/archive/theme-backup/`.
 4. **Readiness Contract:** Any new menu view ID added to `frontend/src/shell/nav.ts` must either map to a source in `frontend/src/shared/readiness.ts` or be listed in `no_data_views` in `backend/tests/readiness/test_readiness.py`.
+5. **Network flows:** any new outbound connection (new setting URL, new component kind the worker or gateway reaches) gets a `Flow` in `backend/sentinel/flows.py`; then regenerate `infra/deploy/PORTS.md` from `fixtures/inventory-example` (`backend/tests/test_flows.py` compares them). Switched-off apps and components (`enabled: false`) never get flows, secrets or receivers (`flows.py`, `collect/gateway_env.py`, `setup_check.py`).
+6. **Agent host paths:** values rendered into `probe.json` / agent configs must be paths on the agent host (`agent_*` settings), never the SENTINEL VM's own paths such as `SENTINEL_CA_BUNDLE`.
 
 ---
 
@@ -124,3 +127,8 @@ Load this file at the start of a session to understand the repository structure,
    - Add to `NAV` (with `phase` and optional `minRole: "admin"`) in `frontend/src/shell/nav.ts`, icon in `NavIcons.tsx`, and chunk/paths in `prefetch.ts`.
    - Register the view ID in `ALL_VIEW_IDS` (`backend/sentinel/api/switches.py`), `backend/sentinel/api/view_gate.py`, and `frontend/src/shared/readiness.ts` (or `no_data_views` in `backend/tests/readiness/test_readiness.py`).
 3. **Tests & Docs:** Add `<Feature>View.test.tsx`, run the Section 5 test/build suites, and update `docs/architecture/Details.md` and `docs/architecture/views-and-files-map.md`.
+
+<!-- claude-docs-sync-1220 -->
+## Current plan (20 Dec 2026)
+
+Build from [docs/architecture/implementation-plan-final-remaining.md](docs/architecture/implementation-plan-final-remaining.md) (wins over implementation-plan-final.md). Rules: no git commands, no new dependencies, `FILL-` placeholders instead of fake values, stale/unreachable/unknown count as down, every role may use SSO, LDAP or password.

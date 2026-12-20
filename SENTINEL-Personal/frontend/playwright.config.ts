@@ -28,7 +28,9 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: `"${python}" -m uvicorn sentinel.main:create_app --factory --host 127.0.0.1 --port ${apiPort}`,
+      // Seed the stg_demo sample data first (changes, issues, problems...): the demo specs read it.
+      // The database is a throw-away SQLite file in the temp folder, never a real one.
+      command: `"${python}" -m sentinel.cli demo seed --reset && "${python}" -m uvicorn sentinel.main:create_app --factory --host 127.0.0.1 --port ${apiPort}`,
       cwd: ".",
       url: `http://127.0.0.1:${apiPort}/api/health`,
       reuseExistingServer: !process.env.CI && !process.env.PW_API_PORT,

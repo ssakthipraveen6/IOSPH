@@ -61,7 +61,7 @@ def get_inventory_file(
     checks = [p.name for p in sorted(checks_dir.glob("*.py"))] if checks_dir.exists() else []
     app_file = store.current.apps.get(app_id)
     fix_actions = (
-        [{"id": f.id, "title": f.title, "type": f.type, "risk": f.risk} for f in app_file.fix_actions]
+        [{"id": f.id, "title": f.title, "type": f.type or "template", "risk": f.risk} for f in app_file.fix_actions]
         if app_file
         else []
     )

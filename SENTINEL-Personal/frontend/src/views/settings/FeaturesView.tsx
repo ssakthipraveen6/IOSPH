@@ -3,6 +3,7 @@ import { apiFetch } from "../../api/client";
 import { Skeleton } from "../../shared/Skeleton";
 import { useApi } from "../../shared/useApi";
 import { ViewFrame } from "../../shared/ViewFrame";
+import { formatTime } from "../../shared/time";
 
 export interface SwitchEntry {
   key: string;
@@ -144,14 +145,14 @@ function SwitchRow({
           )}
           {entry.until && !entry.on && (
             <span style={{ fontSize: 11, color: "var(--warn)" }}>
-              Paused until {new Date(entry.until).toLocaleString()}
+              Paused until {formatTime(entry.until, "short")}
             </span>
           )}
         </div>
         {(entry.by || entry.reason || !entry.on) && (
           <div style={{ fontSize: 11, color: entry.on ? "var(--muted)" : "var(--crit)", marginTop: 2, fontWeight: entry.on ? 400 : 600 }}>
             {!entry.on ? `Disabled by ${entry.by ?? "system"}` : entry.by ? `Changed by ${entry.by}` : ""}
-            {entry.at ? ` on ${new Date(entry.at).toLocaleString()}` : ""}
+            {entry.at ? ` on ${formatTime(entry.at, "short")}` : ""}
             {entry.reason ? ` — ${entry.reason}` : ""}
           </div>
         )}
@@ -359,9 +360,9 @@ export function FeaturesView() {
               .map((v) => (
                 <li key={v.key} style={{ color: "var(--text)" }}>
                   <strong>{v.label}</strong> — disabled by <strong>{v.by ?? "system"}</strong>
-                  {v.at ? ` on ${new Date(v.at).toLocaleString()}` : ""}
+                  {v.at ? ` on ${formatTime(v.at, "short")}` : ""}
                   {v.reason ? ` (${v.reason})` : ""}
-                  {v.until ? ` · resumes ${new Date(v.until).toLocaleString()}` : ""}
+                  {v.until ? ` · resumes ${formatTime(v.until, "short")}` : ""}
                 </li>
               ))}
           </ul>

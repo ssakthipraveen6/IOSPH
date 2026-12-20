@@ -1,0 +1,8 @@
+{
+  "routes": {
+    "/api/v2/scanqueue/summary": {
+      "count": 12,
+      "failed": 1
+    }
+  }
+}

@@ -6,6 +6,7 @@ import { useApi } from "../../shared/useApi";
 import { ViewFrame } from "../../shared/ViewFrame";
 import { RISKS_PATH, RiskList, type RisksResponse } from "./RiskList";
 import { VerdictPanel } from "./VerdictPanel";
+import { formatTime } from "../../shared/time";
 
 interface ProblemSummary {
   id: string;
@@ -145,7 +146,7 @@ function ProblemList({ problems, selected, onSelect }: { problems: ProblemSummar
           >
             <div style={{ fontSize: 13, fontWeight: 600, overflowWrap: "anywhere" }}>{p.root}</div>
             <div style={{ fontSize: 11, opacity: 0.85 }}>
-              {p.status === "open" ? "Open" : "Closed"} · {p.layer} · {new Date(p.started_at).toLocaleString()}
+              {p.status === "open" ? "Open" : "Closed"} · {p.layer} · {formatTime(p.started_at, "short")}
             </div>
             <div style={{ fontSize: 11, opacity: 0.85 }}>
               {p.affected_apps.length} affected, {p.at_risk_apps.length} at risk
@@ -310,7 +311,7 @@ function Timeline({ start, events }: { start: string; events: TimelineEvent[] })
           e.kind === "host_change" ? `/hosts/${encodeURIComponent(e.item)}` : nodePath(e.item);
         return (
           <li key={`${e.kind}-${e.title}-${i}`} style={{ display: "grid", gridTemplateColumns: "76px 84px 1fr", gap: 8, fontSize: 12, alignItems: "baseline" }}>
-            <span style={{ fontVariantNumeric: "tabular-nums", color: "var(--muted)", whiteSpace: "nowrap" }} title={e.at ? new Date(e.at).toLocaleString() : ""}>
+            <span style={{ fontVariantNumeric: "tabular-nums", color: "var(--muted)", whiteSpace: "nowrap" }} title={e.at ? formatTime(e.at, "full") : ""}>
               {minutesFrom(start, e.at)}
             </span>
             <span style={{ color: EVENT_COLOR[e.kind], fontWeight: 600 }}>{EVENT_LABEL[e.kind]}</span>
@@ -449,7 +450,14 @@ function RisksTab() {
 export function CorrelationView() {
   const [params, setParams] = useSearchParams();
   const tab = params.get("tab") === "risks" ? "risks" : "problems";
-  const setTab = (t: string) => setParams(t === "risks" ? { tab: "risks" } : {});
+  // Keep the other query values (this view also sits inside Problems as ?view=map).
+  const setTab = (t: string) =>
+    setParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (t === "risks") next.set("tab", "risks");
+      else next.delete("tab");
+      return next;
+    });
   return (
     <ViewFrame title="Correlation">
       <Tabs tab={tab} onTab={setTab} />
@@ -511,7 +519,7 @@ function ProblemsTab() {
                         ({p.layer})
                       </span>
                       <span>Confidence: {Math.round(p.confidence * 100)}%</span>
-                      <span>Started: {new Date(p.started_at).toLocaleString()}</span>
+                      <span>Started: {formatTime(p.started_at, "full")}</span>
                       <span>Alerts folded: {p.folded_alerts}</span>
                       {p.likely_change && (
                         <span>

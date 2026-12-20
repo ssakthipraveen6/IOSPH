@@ -8,7 +8,7 @@ from pydantic import ValidationError
 from sentinel.correlate.settings import CorrelationSettings, load_correlation_file
 from sentinel.inventory.anomaly_config import AnomalyConfig, load_anomaly_file
 from sentinel.inventory.hostsfile import HostsFileError, apply_hosts_file, parse_hosts_ini, uses_hosts_file
-from sentinel.inventory.models import AppFile, Component
+from sentinel.inventory.models import AppFile, Component, GoldenPath, GoldenPathFile, TeamConfig, TeamsFile
 from sentinel.inventory.shared import SharedFile, SharedItem
 
 
@@ -41,6 +41,9 @@ class Inventory:
     apps: dict[str, AppFile] = field(default_factory=dict)
     components: dict[str, Component] = field(default_factory=dict)
     shared: dict[str, SharedItem] = field(default_factory=dict)
+    teams: dict[str, TeamConfig] = field(default_factory=dict)
+    # Ordered delivery chains from golden-path.yaml (empty when the file is absent).
+    golden_paths: list[GoldenPath] = field(default_factory=list)
     # OS of each host from the [windows] / [linux] groups of hosts/<app>.ini files.
     host_os: dict[str, str] = field(default_factory=dict)
     # IP address of each host, from ``ansible_host=`` in the hosts/<app>.ini files (for asset search).
@@ -80,6 +83,7 @@ class InventoryStore:
         self.default_env = default_env
         self._version = 0
         self._by_env: dict[tuple[int, str], Inventory] = {}
+        self._files_sig: tuple[tuple[str, int, int], ...] | None = None
         self._current = Inventory()
 
     @property
@@ -120,7 +124,28 @@ class InventoryStore:
         """The whole inventory, every environment (for the worker and admin pages)."""
         return self._current
 
+    def files_signature(self) -> tuple[tuple[str, int, int], ...]:
+        """Path, size and change time of every file reload() reads (to see whether one changed)."""
+        out: list[tuple[str, int, int]] = []
+        for d in [self.directory, *self.extra_dirs]:
+            for pattern in ("*.yaml", "apps/*.yaml", "hosts/*.ini"):
+                for path in sorted(d.glob(pattern)):
+                    try:
+                        st = path.stat()
+                    except OSError:
+                        continue
+                    out.append((str(path), st.st_size, st.st_mtime_ns))
+        return tuple(out)
+
+    def reload_if_changed(self) -> LoadResult | None:
+        """Reload when an inventory file was added, removed or changed since the last load."""
+        if self.files_signature() == self._files_sig:
+            return None
+        return self.reload()
+
     def reload(self) -> LoadResult:
+        # Taken before reading, so an edit made while loading is picked up next time.
+        self._files_sig = self.files_signature()
         errors: list[FileError] = []
         dirs = [self.directory, *self.extra_dirs]
         shared_items: dict[str, SharedItem] = dict(self._current.shared)
@@ -142,6 +167,19 @@ class InventoryStore:
                 errors.append(FileError(file=str(shared_path), message=str(exc)))
         if shared_loaded:
             shared_items = parsed_shared
+
+        teams_map: dict[str, TeamConfig] = dict(self._current.teams)
+        for d in dirs:
+            teams_path = d / "teams.yaml"
+            if not teams_path.exists():
+                continue
+            try:
+                raw_teams = yaml.safe_load(teams_path.read_text(encoding="utf-8")) or {}
+                tf = TeamsFile.model_validate(raw_teams)
+                for tm in tf.teams:
+                    teams_map[tm.id] = tm
+            except (yaml.YAMLError, ValidationError, ValueError, OSError) as exc:
+                errors.append(FileError(file=str(teams_path), message=str(exc)))
 
         correlation = self._current.correlation
         corr_path = self.directory / "correlation.yaml"
@@ -171,9 +209,10 @@ class InventoryStore:
         ]
         if not app_entries and not (self.directory / "apps").exists():
             self._current = Inventory(
-                apps=self._current.apps, components=self._current.components, shared=shared_items,
+                apps=self._current.apps, components=self._current.components, shared=shared_items, teams=teams_map,
                 host_os=self._current.host_os, host_ip=self._current.host_ip,
                 host_site=self._current.host_site, correlation=correlation, anomaly=anomaly,
+                golden_paths=_load_golden_paths(dirs, set(self._current.apps), errors, self._current.golden_paths),
             )
             from sentinel.api.cache import invalidate_view_cache
 
@@ -367,9 +406,10 @@ class InventoryStore:
                         if h in self._current.host_site:
                             host_site.setdefault(h, self._current.host_site[h])
         self._current = Inventory(
-            apps=new_apps, components=new_components, shared=shared_items,
+            apps=new_apps, components=new_components, shared=shared_items, teams=teams_map,
             host_os=host_os, host_ip=host_ip, host_site=host_site,
             correlation=correlation, anomaly=anomaly,
+            golden_paths=_load_golden_paths(dirs, set(new_apps), errors, self._current.golden_paths),
         )
         from sentinel.api.cache import invalidate_view_cache
 
@@ -410,3 +450,32 @@ class InventoryStore:
                 dfs(node)
 
         return sorted(cycle_apps)
+
+
+def _load_golden_paths(dirs: list[Path], app_ids: set[str], errors: list[FileError], last_good: list[GoldenPath]) -> list[GoldenPath]:
+    """Paths from every ``golden-path.yaml``. A bad file keeps the last good paths; a step that
+    names an unknown app is reported and that path is left out."""
+    paths: list[GoldenPath] = []
+    seen: set[str] = set()
+    for d in dirs:
+        gp = d / "golden-path.yaml"
+        if not gp.exists():
+            continue
+        try:
+            raw = yaml.safe_load(gp.read_text(encoding="utf-8")) or {}
+            parsed = GoldenPathFile.model_validate(raw)
+        except (yaml.YAMLError, ValidationError, OSError) as exc:
+            errors.append(FileError(file=str(gp), message=str(exc)))
+            return list(last_good)
+        for path in parsed.paths:
+            unknown = [s for s in path.steps if s not in app_ids]
+            if unknown:
+                errors.append(FileError(file=str(gp), message=f"golden path '{path.id}': unknown app(s) {', '.join(unknown)}"))
+                continue
+            if path.id in seen:
+                errors.append(FileError(file=str(gp), message=f"duplicate golden path id '{path.id}'"))
+                continue
+            seen.add(path.id)
+            paths.append(path)
+    return paths
+

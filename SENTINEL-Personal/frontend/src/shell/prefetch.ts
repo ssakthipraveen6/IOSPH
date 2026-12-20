@@ -10,53 +10,25 @@ export interface ViewPrefetchEntry {
 }
 
 export const VIEW_PREFETCH: Record<string, ViewPrefetchEntry> = {
-  favorites: {
-    chunk: () => import("../views/favorites/FavoritesView").then((m) => ({ default: m.FavoritesView })),
-    paths: [],
+  estate: {
+    chunk: () => import("../views/estate/EstateView").then((m) => ({ default: m.EstateView })),
+    paths: ["/api/estate/graph", "/api/risks"],
   },
-  "infra-health": {
+  infrastructure: {
     chunk: () => import("../views/infra/InfraHealthView").then((m) => ({ default: m.InfraHealthView })),
     paths: ["/api/infra/overview"],
-  },
-  catalog: {
-    chunk: () => import("../views/catalog/CatalogView").then((m) => ({ default: m.CatalogView })),
-    paths: ["/api/infra/catalog"],
-  },
-  "console-overview": {
-    chunk: () => import("../views/console-overview/ConsoleOverviewView").then((m) => ({ default: m.ConsoleOverviewView })),
-    paths: ["/api/infra/console-overview"],
-  },
-  scorecard: {
-    chunk: () => import("../views/scorecard/ScorecardView").then((m) => ({ default: m.ScorecardView })),
-    paths: ["/api/scorecard"],
-  },
-  dependencies: {
-    chunk: () => import("../views/dependencies/DependenciesView").then((m) => ({ default: m.DependenciesView })),
-    paths: ["/api/estate/map", "/api/risks"],
   },
   home: {
     chunk: () => import("../views/home/HomeView").then((m) => ({ default: m.HomeView })),
     paths: ["/api/health", "/api/estate", "/api/topology"],
   },
-  impact: {
-    chunk: () => import("../views/impact/ImpactView").then((m) => ({ default: m.ImpactView })),
-    paths: ["/api/problems", "/api/topology"],
-  },
   readiness: {
     chunk: () => import("../views/readiness/ReadinessView").then((m) => ({ default: m.ReadinessView })),
     paths: ["/api/readiness"],
   },
-  services: {
-    chunk: () => import("../views/traces/ServicesView").then((m) => ({ default: m.ServicesView })),
-    paths: ["/api/services?window_min=60"],
-  },
-  traces: {
-    chunk: () => import("../views/traces/TracesView").then((m) => ({ default: m.TracesView })),
+  tracing: {
+    chunk: () => import("../views/traces/TracingView").then((m) => ({ default: m.TracingView })),
     paths: ["/api/traces"],
-  },
-  issues: {
-    chunk: () => import("../views/issues/IssuesView").then((m) => ({ default: m.IssuesView })),
-    paths: ["/api/issues"],
   },
   correlation: {
     chunk: () => import("../views/correlation/CorrelationView").then((m) => ({ default: m.CorrelationView })),
@@ -70,21 +42,9 @@ export const VIEW_PREFETCH: Record<string, ViewPrefetchEntry> = {
     chunk: () => import("../views/alerts/AlertsView").then((m) => ({ default: m.AlertsView })),
     paths: ["/api/inbox", "/api/oncall/current"],
   },
-  approvals: {
-    chunk: () => import("../views/approvals/ApprovalsView").then((m) => ({ default: m.ApprovalsView })),
-    paths: ["/api/approvals"],
-  },
-  "fix-actions": {
-    chunk: () => import("../views/fix-actions/FixActionsView").then((m) => ({ default: m.FixActionsView })),
-    paths: ["/api/actions/catalogue", "/api/approvals"],
-  },
-  incidents: {
-    chunk: () => import("../views/incidents/IncidentsView").then((m) => ({ default: m.IncidentsView })),
-    paths: ["/api/history"],
-  },
-  ask: {
-    chunk: () => import("../views/ask/AskView").then((m) => ({ default: m.AskView })),
-    paths: [],
+  actions: {
+    chunk: () => import("../views/actions/ActionsView").then((m) => ({ default: m.ActionsView })),
+    paths: ["/api/approvals", "/api/actions/catalogue"],
   },
   apps: {
     chunk: () => import("../views/apps/AppsList").then((m) => ({ default: m.AppsList })),
@@ -110,10 +70,6 @@ export const VIEW_PREFETCH: Record<string, ViewPrefetchEntry> = {
     chunk: () => import("../views/storage/StorageView").then((m) => ({ default: m.StorageView })),
     paths: ["/api/avi-nas"],
   },
-  "avi-nas": {
-    chunk: () => import("../views/network-edge/NetworkEdgeView").then((m) => ({ default: m.NetworkEdgeView })),
-    paths: ["/api/avi-nas"],
-  },
   "health-checks": {
     chunk: () => import("../views/health-checks/HealthChecksView").then((m) => ({ default: m.HealthChecksView })),
     paths: ["/api/checks"],
@@ -130,17 +86,9 @@ export const VIEW_PREFETCH: Record<string, ViewPrefetchEntry> = {
     chunk: () => import("../views/metrics/MetricsView").then((m) => ({ default: m.MetricsView })),
     paths: ["/api/metrics/names?prefix="],
   },
-  dashboards: {
-    chunk: () => import("../views/dashboards/DashboardsView").then((m) => ({ default: m.DashboardsView })),
-    paths: ["/api/dashboards"],
-  },
   changes: {
     chunk: () => import("../views/changes/ChangesView").then((m) => ({ default: m.ChangesView })),
     paths: ["/api/changes?"],
-  },
-  maintenance: {
-    chunk: () => import("../views/maintenance/MaintenanceView").then((m) => ({ default: m.MaintenanceView })),
-    paths: ["/api/maintenance"],
   },
   capacity: {
     chunk: () => import("../views/capacity/CapacityView").then((m) => ({ default: m.CapacityView })),
@@ -162,13 +110,9 @@ export const VIEW_PREFETCH: Record<string, ViewPrefetchEntry> = {
     chunk: () => import("../views/management/ManagementView").then((m) => ({ default: m.ManagementView })),
     paths: ["/api/management?days=30"],
   },
-  "excel-dashboards": {
-    chunk: () => import("../views/excel-dashboards/ExcelDashboardsView").then((m) => ({ default: m.ExcelDashboardsView })),
-    paths: ["/api/excel-dashboards"],
-  },
-  slos: {
-    chunk: () => import("../views/slos/SlosView").then((m) => ({ default: m.SlosView })),
-    paths: ["/api/slos"],
+  leadership: {
+    chunk: () => import("../views/leadership/LeadershipView").then((m) => ({ default: m.LeadershipView })),
+    paths: ["/api/leadership?days=30"],
   },
   reports: {
     chunk: () => import("../views/reports/ReportsView").then((m) => ({ default: m.ReportsView })),
@@ -185,10 +129,6 @@ export const VIEW_PREFETCH: Record<string, ViewPrefetchEntry> = {
   inventory: {
     chunk: () => import("../views/inventory/InventoryView").then((m) => ({ default: m.InventoryView })),
     paths: ["/api/inventory/files"],
-  },
-  features: {
-    chunk: () => import("../views/settings/FeaturesView").then((m) => ({ default: m.FeaturesView })),
-    paths: ["/api/switches"],
   },
   collectors: {
     chunk: () => import("../views/collectors/CollectorsView").then((m) => ({ default: m.CollectorsView })),
@@ -240,11 +180,8 @@ export function preloadAllChunks(qc: QueryClient): void {
     for (const entry of Object.values(VIEW_PREFETCH)) {
       void entry.chunk().catch(() => {});
     }
-    const priority = ["home", "console-overview", "infra-health", "catalog", "apps", "hosts", "problems", "scorecard"];
-    // Skip views whose endpoints return 503 when optional stores (VictoriaMetrics / ClickHouse) are unconfigured.
-    const skipPrefetch = new Set(["services", "traces"]);
-    const rest = Object.keys(VIEW_PREFETCH).filter((id) => !priority.includes(id) && !skipPrefetch.has(id));
-    const queue = [...priority, ...rest];
+    // Final Plan F1: preload all JS chunks (cheap), warm API data only for the 5 core landing views.
+    const queue = ["home", "problems", "apps", "hosts", "alerts"];
     // Let the active route's own queries settle before warming background routes.
     await new Promise((r) => setTimeout(r, 1500));
     const concurrency = 2;

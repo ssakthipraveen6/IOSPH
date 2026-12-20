@@ -126,4 +126,40 @@ describe("FixActionsView", () => {
     const post = fetchSpy.mock.calls.find(([u]) => String(u).endsWith("/api/actions/breaker/reset"));
     expect(JSON.parse(String(post?.[1]?.body))).toEqual({ component_id: "jenkins/ctl", action_id: "clear-ws" });
   });
+
+  it("shows template-library entries without a Request button", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/api/actions/catalogue")) {
+        return new Response(
+          JSON.stringify({
+            actions: [
+              {
+                component_id: "template/restart_svc",
+                app: "platform",
+                action_id: "restart_svc",
+                title: "Restart service",
+                type: "ssh",
+                risk: "normal",
+                target: "restart.sh {service}",
+                template: true,
+                requestable: false,
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.endsWith("/api/approvals")) return new Response(JSON.stringify({ requests: [] }), { status: 200 });
+      return new Response("{}", { status: 404 });
+    });
+    render(
+      <MemoryRouter>
+        <FixActionsView />
+      </MemoryRouter>
+    );
+    expect(await screen.findByText("Restart service")).toBeInTheDocument();
+    expect(screen.getByText("Template, used from app YAML")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Request" })).toBeNull();
+  });
 });

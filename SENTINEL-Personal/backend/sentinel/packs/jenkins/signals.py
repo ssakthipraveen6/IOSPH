@@ -12,7 +12,7 @@ KEY_SIGNALS: list[KeySignal] = [
     KeySignal(
         id="longest_queue_wait",
         title="Longest queue wait",
-        promql='max(jenkins_queue_oldest_wait_seconds{sentinel_app="%s"})',
+        promql='max(jenkins_queue_oldest_seconds{sentinel_app="%s"})',
         unit="s",
         warn=300,
         crit=900,
@@ -58,4 +58,14 @@ SIGNALS: dict[str, str] = {
     "error_rate": 'avg(jenkins_build_failure_rate)',
     "saturation": 'sum(jenkins_busy_executors) / clamp_min(sum(jenkins_total_executors), 1)',
 }
-PRODUCED_BY_COLLECTOR: set[str] = {"jenkins_build_duration_ms", "jenkins_build_failure_rate", "jenkins_builds_total"}
+
+PRODUCED_BY_COLLECTOR: set[str] = {
+    "jenkins_build_duration_ms",
+    "jenkins_build_failure_rate",
+    "jenkins_builds_total",
+    "jenkins_controller_up",
+    "jenkins_controllers_total",
+    "jenkins_controllers_online",
+    "jenkins_queue_by_label",
+    "jenkins_agents_online",
+}

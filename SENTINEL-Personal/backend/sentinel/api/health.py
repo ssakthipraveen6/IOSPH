@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, Request
 
 from sentinel.api.cache import cached_view
 from sentinel.auth.roles import Role, SessionUser, require_role
-from sentinel.health.rollup import CODE_TO_STATUS, ComponentState, app_status, apply_switches, mark_stale
+from sentinel.health.rollup import CODE_TO_STATUS, ComponentState, app_status, apply_switches, fetch_down_kinds, mark_stale
 from sentinel.switches import switches_for_request
 from sentinel.inventory.loader import InventoryStore
 from sentinel.stores.metrics import MetricsClient, StoreUnavailable
@@ -45,6 +45,7 @@ def get_health(
     except StoreUnavailable:
         degraded = True
 
+    raw_states = fetch_down_kinds(metrics, raw_states)
     states = apply_switches(mark_stale(raw_states, now), inv, switches_for_request(request))
     apps = [asdict(app_status(app_id, states, inv)) for app_id in inv.apps]
 
@@ -65,6 +66,7 @@ def get_health(
                     "component_id": cid,
                     "status": st.status,
                     "reason": st.reason or st.status,
+                    "down_kind": st.down_kind,
                 }
             )
 

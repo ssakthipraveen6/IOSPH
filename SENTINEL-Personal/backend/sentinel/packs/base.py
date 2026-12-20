@@ -1,8 +1,12 @@
 from collections.abc import Callable
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal, Protocol
+
+# Bound by _poll_packs when settings.alert_on_placeholder_endpoints is True (test rigs only).
+ALLOW_PLACEHOLDER_TARGETS: ContextVar[bool] = ContextVar("allow_placeholder_targets", default=False)
 
 import httpx
 import yaml
@@ -12,6 +16,25 @@ from sentinel.collect.pollers.breaker import BreakerOpen
 from sentinel.collect.pollers.registry import BreakerRegistry
 from sentinel.inventory.models import AppFile, NodeGroup
 from sentinel.stores.metrics import Sample
+
+
+@dataclass
+class Target:
+    """One pollable HTTP target resolved from a ``kind: url`` component."""
+
+    id: str
+    url: str
+    headers: dict[str, str] = field(default_factory=dict)
+    auth: tuple[str, str] | None = None
+    region: str | None = None
+    role: str | None = None
+    instance: str = ""
+    env: str | None = None
+    labels: dict[str, str] = field(default_factory=dict)
+    # "<app>/<component>" when the component's env differs from its app's env (e.g. a
+    # staging URL inside a prod app). Its samples then carry sentinel_component so the
+    # PROD/STAG scope keeps them apart instead of mixing them into the app-level series.
+    scope_component: str | None = None
 
 
 @dataclass
@@ -245,11 +268,68 @@ def app_down_rules(app: AppFile, signals: list[KeySignal] | None = None) -> list
     return rules
 
 
+def resolve_targets(
+    app: AppFile,
+    get_secret: Callable[[str], str],
+    role: str | None = None,
+    allowed_envs: set[str] | None = None,
+) -> list[Target]:
+    """Resolve enabled, non-placeholder ``kind: url`` hosts into ``Target`` objects.
+
+    When ``allowed_envs`` is provided, components whose effective ``env``
+    (``comp.env or app.env``) is set and not in ``allowed_envs`` are skipped.
+    """
+    out: list[Target] = []
+    for comp in app.components:
+        if comp.kind != "url" or not comp.enabled or not comp.hosts:
+            continue
+        if role is not None and comp.role != role:
+            continue
+        eff_env = comp.env or app.env
+        if allowed_envs is not None and eff_env and eff_env not in allowed_envs:
+            continue
+        headers: dict[str, str] = {}
+        auth: tuple[str, str] | None = None
+        if comp.secret:
+            val = get_secret(comp.secret)
+            if ":" in val:
+                user, tok = val.split(":", 1)
+                auth = (user, tok)
+            elif val:
+                headers["Authorization"] = f"Bearer {val}"
+        inst = comp.instance or comp.id
+        for raw_url in comp.hosts:
+            url = (raw_url or "").strip().rstrip("/")
+            from sentinel.setup_check import is_placeholder, is_unfilled
+
+            if not url or is_unfilled(url) or (not ALLOW_PLACEHOLDER_TARGETS.get() and is_placeholder(url)):
+                continue
+            out.append(
+                Target(
+                    id=comp.id,
+                    url=url,
+                    headers=dict(headers),
+                    auth=auth,
+                    region=comp.region,
+                    role=comp.role,
+                    instance=inst,
+                    env=comp.env or app.env,
+                    labels=dict(comp.labels),
+                    scope_component=(f"{app.app}/{comp.id}" if comp.env and comp.env != app.env else None),
+                )
+            )
+    return out
+
+
 def resolve_url_and_auth(
     app: AppFile,
     get_secret: Callable[[str], str],
 ) -> tuple[str | None, dict[str, str], tuple[str, str] | None]:
-    """Return (base_url, headers, basic_auth) from the app's url component."""
+    """Return (base_url, headers, basic_auth) from the app's first url component."""
+    targets = resolve_targets(app, get_secret)
+    if targets:
+        t = targets[0]
+        return t.url, t.headers, t.auth
     comp = next((c for c in app.components if c.kind == "url" and c.hosts), None)
     if comp is None:
         return None, {}, None
@@ -266,22 +346,46 @@ def resolve_url_and_auth(
     return base_url, headers, auth
 
 
+def _apply_target_labels(samples: list[Sample], target: Target | None, *, service: str | None = None) -> list[Sample]:
+    extra: dict[str, str] = {}
+    if service:
+        extra["service"] = service
+    if target is not None:
+        extra.update(target.labels)
+        if target.instance:
+            extra.setdefault("instance", target.instance)
+        if target.region:
+            extra.setdefault("region", target.region)
+        if target.scope_component:
+            extra.setdefault("sentinel_component", target.scope_component)
+    if not extra:
+        return samples
+    for s in samples:
+        for k, v in extra.items():
+            s.labels.setdefault(k, v)
+    return samples
+
+
 def safe_poll(
     app: AppFile,
     base_url: str | None,
     fn: Callable[[], list[Sample]],
     breakers: BreakerRegistry | None = None,
+    target: Target | None = None,
 ) -> list[Sample]:
     """Execute pack poll with breaker and standardized error samples."""
     now = datetime.now(timezone.utc)
     if not base_url:
         return []
+    svc = app.service or app.app
     try:
         if breakers is not None:
-            return breakers.get("pack", base_url).call(fn)
-        return fn()
+            res = breakers.get("pack", base_url).call(fn)
+        else:
+            res = fn()
+        return _apply_target_labels(res, target, service=svc)
     except BreakerOpen:
-        return [
+        return _apply_target_labels([
             Sample(
                 {"sentinel_app": app.app, "state": "breaker_open"},
                 0.0,
@@ -289,10 +393,10 @@ def safe_poll(
                 "pack_up",
                 reason="breaker_open",
             )
-        ]
+        ], target, service=svc)
     except httpx.HTTPStatusError as exc:
         if exc.response.status_code in (401, 403):
-            return [
+            return _apply_target_labels([
                 Sample(
                     {"sentinel_app": app.app, "state": "auth_failed"},
                     0.0,
@@ -300,8 +404,8 @@ def safe_poll(
                     "pack_up",
                     reason="auth_failed",
                 )
-            ]
-        return [
+            ], target, service=svc)
+        return _apply_target_labels([
             Sample(
                 {"sentinel_app": app.app, "state": "error"},
                 0.0,
@@ -309,9 +413,9 @@ def safe_poll(
                 "pack_up",
                 reason=f"HTTP {exc.response.status_code}",
             )
-        ]
+        ], target, service=svc)
     except (httpx.TimeoutException, httpx.ConnectError) as exc:
-        return [
+        return _apply_target_labels([
             Sample(
                 {"sentinel_app": app.app, "state": "unreachable"},
                 0.0,
@@ -319,9 +423,9 @@ def safe_poll(
                 "pack_up",
                 reason=str(exc),
             )
-        ]
+        ], target, service=svc)
     except Exception as exc:
-        return [
+        return _apply_target_labels([
             Sample(
                 {"sentinel_app": app.app, "state": "error"},
                 0.0,
@@ -329,7 +433,7 @@ def safe_poll(
                 "pack_up",
                 reason=str(exc),
             )
-        ]
+        ], target, service=svc)
 
 
 def http_check(

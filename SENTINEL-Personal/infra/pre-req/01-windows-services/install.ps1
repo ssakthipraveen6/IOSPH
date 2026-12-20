@@ -54,6 +54,13 @@ $Dirs = @{
     Logs = Join-Path $Root "logs"; Services = Join-Path $Root "services"; Inventory = Join-Path $Root "inventory"
 }
 foreach ($d in $Dirs.Values) { New-Item -ItemType Directory -Force -Path $d | Out-Null }
+# CyberArk names (app_id, safe, object) for every secret. Kept here, outside "current", so an
+# upgrade never replaces your filled-in copy; sentinel.env points SENTINEL_SECRETS_FILE here.
+$SecretsFile = Join-Path $Dirs.Config "secrets.yaml"
+if (-not (Test-Path $SecretsFile)) {
+    Copy-Item (Join-Path $BundleRoot "config\secrets.yaml") $SecretsFile
+    Write-Host "Created $SecretsFile from the bundle: set app_id and safe for your CyberArk." -ForegroundColor Yellow
+}
 $EnvFile = Join-Path $Dirs.Config "sentinel.env"
 if (-not (Test-Path $EnvFile)) {
     Copy-Item (Join-Path $BundleRoot "config\sentinel.env.example") $EnvFile

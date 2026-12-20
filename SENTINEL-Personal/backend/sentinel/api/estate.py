@@ -9,12 +9,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from sentinel.api.cache import cached_view
+from sentinel.api.problems import problem_priority
 from sentinel.envscope import request_scope
 from sentinel.auth.roles import Role, SessionUser, require_role
 from sentinel.correlate.engine import ProblemRow
 from sentinel.db import get_session
 from sentinel.health.groups import evaluate_group_health
-from sentinel.health.rollup import CODE_TO_STATUS, ComponentState, apply_switches, app_status
+from sentinel.health.rollup import CODE_TO_STATUS, DOWN_KIND_METRIC, ComponentState, apply_switches, app_status, refine_down
 from sentinel.packs.base import pack_for
 from sentinel.packs.facts import PackFactRow
 from sentinel.stores.metrics import MetricsClient, StoreUnavailable, call_instant_by_name
@@ -42,7 +43,7 @@ def get_estate(
     comp_states: dict[str, ComponentState] = {}
     group_online: dict[tuple[str, str], int] = {}
     try:
-        by_name = call_instant_by_name(metrics, ["sentinel_component_status", "sentinel_group_members"])
+        by_name = call_instant_by_name(metrics, ["sentinel_component_status", "sentinel_group_members", DOWN_KIND_METRIC])
         for s in by_name.get("sentinel_component_status", []):
             cid = s.labels.get("sentinel_component")
             if cid:
@@ -54,6 +55,7 @@ def get_estate(
             if app_id and grp_id and s.labels.get("state") in ("online", "busy", "idle"):
                 key = (app_id, grp_id)
                 group_online[key] = group_online.get(key, 0) + int(s.value)
+        comp_states = refine_down(comp_states, by_name.get(DOWN_KIND_METRIC, []))
     except StoreUnavailable:
         pass
 
@@ -66,7 +68,7 @@ def get_estate(
     for prob in session.scalars(select(ProblemRow).where(ProblemRow.status == "open")).all():
         if not scope.has_problem(prob.root, prob.affected_components):
             continue
-        prio = "P1" if len(prob.affected_apps) > 1 else "P2"
+        prio = problem_priority(prob.affected_apps)
         problems_by_priority[prio] += 1
         for app_ref in prob.affected_apps:
             aid = app_ref.split(":", 1)[1] if ":" in app_ref else app_ref

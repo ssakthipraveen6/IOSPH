@@ -1,4 +1,4 @@
 # 05 — Certificates, CyberArk CCP & Avi VIP
-1. Place corporate root/intermediate CA bundle at `C:\sentinel\certs\corp-ca.pem` (and `/etc/sentinel/certs/corp-ca.pem` on Linux; use `C:\ProgramData\SENTINEL\agent\` only on agent hosts).
-2. Place CyberArk CCP client cert & key (`ccp-client.pem`, `ccp-client.key`) on SENTINEL VMs and agent hosts.
-3. Configure Avi VIP `:443` → SENTINEL Windows VMs `:8443` and OTel Ingest VIP `:4318`.
+1. Place corporate root/intermediate CA bundle at `C:\sentinel\certs\corp-ca.pem` on the SENTINEL Windows VMs (`SENTINEL_CA_BUNDLE`, `SENTINEL_CCP_CA_BUNDLE`, and `sslrootcert` in `SENTINEL_DATABASE_URL`) and at `/etc/sentinel/certs/corp-ca.pem` on the ClickHouse and Keeper VMs (`CA_FILE` in `clickhouse.env`; ClickHouse and Keeper also need it as `ca.crt` beside their server certificate).
+2. Place CyberArk CCP client cert & key (`ccp-client.pem`, `ccp-client.key`): `C:\sentinel\certs\` on the SENTINEL VMs, `/etc/sentinel/certs/` on the ClickHouse VMs, and each agent host's own pair in `C:\ProgramData\SENTINEL\agent\` (Windows) or `/etc/sentinel-agent/` (Linux). Agent hosts trust CyberArk through their own certificate store; set `SENTINEL_AGENT_CA_BUNDLE_WINDOWS` / `_LINUX` only if the company CA is not in it.
+3. Configure Avi VIP `:443` → SENTINEL Windows VMs `:8443` with an HTTPS health monitor `GET /livez` (expect 200; `/api/health` needs sign-in and answers 401), and the OTel ingest VIP `:4318` with a TCP health monitor on 4318.

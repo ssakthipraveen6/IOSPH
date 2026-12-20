@@ -1,5 +1,6 @@
 from collections.abc import Callable
 from datetime import datetime
+import threading
 import time
 
 from sentinel.collect.pollers.breaker import BreakerOpen, CircuitBreaker
@@ -52,3 +53,30 @@ class BreakerRegistry:
                     reason="breaker_open",
                 )
             ]
+
+
+DEFAULT_BUDGETS: dict[str, int] = {
+    "winrm": 10,
+    "ssh": 10,
+    "snmp": 4,
+    "url": 20,
+}
+
+
+class BudgetRegistry:
+    """Per-key concurrency limits using ``threading.BoundedSemaphore``."""
+
+    def __init__(self, default_limit: int = 4, overrides: dict[str, int] | None = None) -> None:
+        self._default_limit = max(1, default_limit)
+        self._overrides = dict(DEFAULT_BUDGETS)
+        if overrides:
+            self._overrides.update(overrides)
+        self._lock = threading.Lock()
+        self._sems: dict[str, threading.BoundedSemaphore] = {}
+
+    def get(self, key: str, limit: int | None = None) -> threading.BoundedSemaphore:
+        with self._lock:
+            if key not in self._sems:
+                cap = max(1, limit if limit is not None else self._overrides.get(key, self._default_limit))
+                self._sems[key] = threading.BoundedSemaphore(cap)
+            return self._sems[key]

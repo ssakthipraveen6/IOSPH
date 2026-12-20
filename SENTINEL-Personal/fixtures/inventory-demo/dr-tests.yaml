@@ -1,0 +1,9 @@
+# stg_demo only: sample DR and restore tests for the Leadership view.
+# Real installs keep theirs in inventory/dr-tests.yaml (see docs/inventory.md).
+max_age_days: 180
+tests:
+  - {app: demo-jenkins, date: 2026-08-14, kind: dr, passed: true, rto_target_min: 240, rto_actual_min: 190, rpo_target_min: 60, rpo_actual_min: 40, notes: "Switched to site B; 32 agents reconnected"}
+  - {app: demo-bitbucket, date: 2026-10-02, kind: dr, passed: true, rto_target_min: 120, rto_actual_min: 65, rpo_target_min: 15, rpo_actual_min: 2}
+  - {app: demo-artifactory, date: 2026-09-20, kind: restore, passed: true, rto_target_min: 120, rto_actual_min: 100, rpo_target_min: 30, rpo_actual_min: 12}
+  - {app: demo-sonarqube, date: 2026-11-05, kind: restore, passed: true, rto_target_min: 60, rto_actual_min: 85, rpo_target_min: 60, rpo_actual_min: 30, notes: "Restore was slow: DB dump 40 GB"}
+  - {app: demo-nexusiq, date: 2026-03-11, kind: dr, passed: true, rto_target_min: 240, rto_actual_min: 180}

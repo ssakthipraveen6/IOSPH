@@ -1,0 +1,17 @@
+dist-bundle/
+infra/pre-req/03-clickhouse-rhel/rpms/
+config/secrets.local.env
+config/sentinel.env
+backend/sentinel.env
+backend/sentinel.dev.env
+config/local-users.yaml
+**/.venv/
+**/__pycache__/
+*.pyc
+*.db
+backend/build/
+backend/*.egg-info/
+probe-state.json
+frontend/test-results/
+frontend/dist/
+/logs

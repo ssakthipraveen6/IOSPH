@@ -44,6 +44,41 @@ describe("ApprovalsView", () => {
     });
   });
 
+  it("shows the reason when a Run fails", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/api/approvals")) {
+        return new Response(
+          JSON.stringify({
+            requests: [
+              {
+                id: "req-2",
+                kind: "fix_action",
+                requested_by: "op1",
+                state: "approved",
+                priority: null,
+                risk: "normal",
+                subject: { component_id: "jenkins/controller-1", action_id: "restart_agent" },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith("/api/actions/req-2/run")) {
+        return new Response(JSON.stringify({ detail: "Jenkins is not set up for fix actions" }), { status: 403 });
+      }
+      return new Response("{}", { status: 404 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<ApprovalsView />);
+    const runBtn = await screen.findByRole("button", { name: /run/i });
+    await userEvent.click(runBtn);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Run failed: Jenkins is not set up/i);
+  });
+
   it("requires 10+ chars reason before enabling reject/override submit", async () => {
     const fetchMock = vi.fn(async () =>
       new Response(

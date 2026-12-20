@@ -1,0 +1,6 @@
+# Ordered delivery chain shown on Home (sample data for stg_demo).
+# Format: one entry per path; steps are app ids in delivery order (at least two).
+paths:
+  - id: delivery
+    name: Delivery path
+    steps: [demo-bitbucket, demo-jenkins, demo-sonarqube, demo-artifactory]

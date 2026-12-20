@@ -87,7 +87,11 @@ def filter_inventory(inv: "Inventory", env: str, default_env: str) -> "Inventory
     """
     from sentinel.inventory.loader import Inventory
 
-    shared = {sid: item for sid, item in inv.shared.items() if item.env == "all" or (item.env or default_env) == env}
+    # "all" means prod and staging alike; the sample-data environment shows only its own items.
+    shared = {
+        sid: item for sid, item in inv.shared.items()
+        if (item.env == "all" and env != DEMO_ENV) or (item.env or default_env) == env
+    }
     apps = {}
     components = {}
     home_apps: set[str] = set()
@@ -118,7 +122,9 @@ def filter_inventory(inv: "Inventory", env: str, default_env: str) -> "Inventory
     return Inventory(
         apps=apps, components=components, shared=shared, home_apps=home_apps,
         whole=inv, is_default_env=(env == default_env), host_os=inv.host_os, host_ip=inv.host_ip,
-        correlation=inv.correlation,
+        correlation=inv.correlation, teams=inv.teams,
+        # A golden path shows in an environment only when all of its apps are there.
+        golden_paths=[p for p in inv.golden_paths if all(s in apps for s in p.steps)],
     )
 
 
@@ -205,8 +211,11 @@ class Scope:
         return sc
 
     def _unknown(self, value: str, *sets: str) -> bool:
-        """True when ``value`` is in none of the named sets of the whole inventory."""
-        if self.known is None:
+        """True when ``value`` is in none of the named sets of the whole inventory.
+
+        ``demo-*`` ids are stg_demo sample rows (``sentinel demo seed``): never "unknown" real
+        data, so they do not show in the install's own PROD/STG views."""
+        if self.known is None or str(value).startswith("demo-"):
             return False
         return all(value not in getattr(self.known, name) for name in sets)
 
@@ -362,6 +371,8 @@ def sample_in_scope(labels: dict, scope: Scope) -> bool:
 
 def fact_in_scope(app: str | None, key: str | None, scope: Scope, everything: Scope) -> bool:
     """A pack fact (version, licence) whose key may be a host or component of either env."""
+    if app and app.startswith("demo-") and app not in scope.apps:
+        return False  # stg_demo sample facts never show in the real PROD/STG views
     if scope.has_host(key) or scope.has_component(key):
         return True
     if key and (key in everything.hosts or key in everything.components):

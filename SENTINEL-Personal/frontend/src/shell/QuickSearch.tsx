@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { queryClient } from "../api/queryClient";
 import { schedulePrefetchView } from "./prefetch";
@@ -81,6 +82,53 @@ export function QuickSearch() {
     } else if (e.key === "Enter" && shown[sel]) go(shown[sel].id);
   }
 
+  const modal = open ? (
+    <div
+      onClick={() => setOpen(false)}
+      style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.35)", zIndex: 1000, display: "flex", alignItems: "flex-start", justifyContent: "center", paddingTop: "12vh" }}
+    >
+      <div
+        role="dialog"
+        aria-label="Quick search"
+        onClick={(e) => e.stopPropagation()}
+        style={{ width: "min(520px, calc(100vw - 32px))", maxHeight: "60vh", display: "flex", flexDirection: "column", background: "var(--panel-solid, var(--panel))", border: "1px solid var(--line)", borderRadius: 8, boxShadow: "0 12px 32px rgba(0,0,0,0.25)", overflow: "hidden" }}
+      >
+        <input
+          ref={inputRef}
+          value={q}
+          onChange={(e) => {
+            setQ(e.target.value);
+            setSel(0);
+          }}
+          onKeyDown={onInputKey}
+          placeholder="Go to page…"
+          aria-label="Go to page"
+          style={{ padding: "12px 14px", fontSize: 14, border: "none", borderBottom: "1px solid var(--line)", outline: "none", background: "transparent", color: "var(--text)" }}
+        />
+        <ul role="listbox" style={{ listStyle: "none", margin: 0, padding: 4, overflowY: "auto" }}>
+          {shown.length === 0 && <li style={{ padding: "10px 12px", color: "var(--muted)", fontSize: 13 }}>No page matches.</li>}
+          {shown.map((p, i) => (
+            <li
+              key={p.id}
+              role="option"
+              aria-selected={i === sel}
+              onMouseEnter={() => {
+                setSel(i);
+                schedulePrefetchView(p.id, queryClient);
+              }}
+              onFocus={() => schedulePrefetchView(p.id, queryClient)}
+              onClick={() => go(p.id)}
+              style={{ display: "flex", justifyContent: "space-between", padding: "8px 12px", borderRadius: 4, cursor: "pointer", fontSize: 13, color: "var(--text)", background: i === sel ? "var(--bg)" : "transparent" }}
+            >
+              <span>{p.label}</span>
+              <span style={{ color: "var(--muted)", fontSize: 11 }}>{p.group}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  ) : null;
+
   return (
     <>
       <button type="button" onClick={() => setOpen(true)} style={box} title="Jump to any page (Ctrl+K)">
@@ -88,52 +136,7 @@ export function QuickSearch() {
         <span>Quick search</span>
         <kbd style={kbd}>Ctrl K</kbd>
       </button>
-      {open && (
-        <div
-          onClick={() => setOpen(false)}
-          style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.35)", zIndex: 1000, display: "flex", alignItems: "flex-start", justifyContent: "center", paddingTop: "12vh" }}
-        >
-          <div
-            role="dialog"
-            aria-label="Quick search"
-            onClick={(e) => e.stopPropagation()}
-            style={{ width: "min(520px, calc(100vw - 32px))", maxHeight: "60vh", display: "flex", flexDirection: "column", background: "var(--panel)", border: "1px solid var(--line)", borderRadius: 8, boxShadow: "0 12px 32px rgba(0,0,0,0.25)", overflow: "hidden" }}
-          >
-            <input
-              ref={inputRef}
-              value={q}
-              onChange={(e) => {
-                setQ(e.target.value);
-                setSel(0);
-              }}
-              onKeyDown={onInputKey}
-              placeholder="Go to page…"
-              aria-label="Go to page"
-              style={{ padding: "12px 14px", fontSize: 14, border: "none", borderBottom: "1px solid var(--line)", outline: "none", background: "transparent", color: "var(--text)" }}
-            />
-            <ul role="listbox" style={{ listStyle: "none", margin: 0, padding: 4, overflowY: "auto" }}>
-              {shown.length === 0 && <li style={{ padding: "10px 12px", color: "var(--muted)", fontSize: 13 }}>No page matches.</li>}
-              {shown.map((p, i) => (
-                <li
-                  key={p.id}
-                  role="option"
-                  aria-selected={i === sel}
-                  onMouseEnter={() => {
-                    setSel(i);
-                    schedulePrefetchView(p.id, queryClient);
-                  }}
-                  onFocus={() => schedulePrefetchView(p.id, queryClient)}
-                  onClick={() => go(p.id)}
-                  style={{ display: "flex", justifyContent: "space-between", padding: "8px 12px", borderRadius: 4, cursor: "pointer", fontSize: 13, color: "var(--text)", background: i === sel ? "var(--bg)" : "transparent" }}
-                >
-                  <span>{p.label}</span>
-                  <span style={{ color: "var(--muted)", fontSize: 11 }}>{p.group}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </div>
-      )}
+      {modal && (typeof document !== "undefined" ? createPortal(modal, document.body) : modal)}
     </>
   );
 }

@@ -85,6 +85,7 @@ def test_infra_overview_returns_os_and_subsystem_summaries(tmp_path):
     co = client.get("/api/infra/console-overview")
     assert co.status_code == 200
     assert len(co.json()["kpis"]) == 4
+    assert co.json()["chain_name"] is None  # no golden-path.yaml: built-in delivery chain
 
     geo = client.get(f"/api/infra/geo/{first_app['app']}")
     assert geo.status_code == 200

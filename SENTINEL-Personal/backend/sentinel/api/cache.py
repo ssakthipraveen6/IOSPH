@@ -27,10 +27,15 @@ class _Inflight:
     exc: BaseException | None = None
 
 
-def invalidate_view_cache() -> None:
-    """Clear all cached GET responses (called on switch save or inventory reload)."""
+def invalidate_view_cache(prefixes: tuple[str, ...] | None = None) -> None:
+    """Clear cached GET responses (all keys when ``prefixes`` is None, else matching URL paths)."""
     with _LOCK:
-        _CACHE.clear()
+        if not prefixes:
+            _CACHE.clear()
+            return
+        to_drop = [k for k in _CACHE if any(str(k[2]).startswith(p) for p in prefixes)]
+        for k in to_drop:
+            _CACHE.pop(k, None)
 
 
 def _extract_request_and_role(args: tuple[Any, ...], kwargs: dict[str, Any]) -> tuple[Request | None, str]:
@@ -114,3 +119,54 @@ def cached_view(
         return wrapper  # type: ignore[return-value]
 
     return decorator
+
+
+# Final plan F2 (Q11 server part): after a successful write, drop the cached GET answers the
+# write makes out of date, so the next page load shows it at once (not after the TTL).
+# Each API process has its own cache; the other VM sees the change when its TTL ends.
+WRITE_INVALIDATES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("/api/inbox/", ("/api/inbox", "/api/alerts", "/api/estate", "/api/apps")),
+    ("/api/problems/", ("/api/problems", "/api/correlation", "/api/estate")),
+    ("/api/approvals/", ("/api/approvals", "/api/actions")),
+    ("/api/actions/", ("/api/approvals", "/api/actions")),
+    ("/api/maintenance", ("/api/maintenance", "/api/changes", "/api/estate", "/api/apps", "/api/health")),
+    ("/api/subscriptions", ("/api/subscriptions",)),
+    ("/api/renewals/", ("/api/renewals", "/api/licences", "/api/risks")),
+)
+
+
+def prefixes_for_write(method: str, path: str) -> tuple[str, ...]:
+    if method.upper() not in ("POST", "PUT", "PATCH", "DELETE"):
+        return ()
+    out: list[str] = []
+    for start, prefixes in WRITE_INVALIDATES:
+        if path == start.rstrip("/") or path.startswith(start):
+            out.extend(p for p in prefixes if p not in out)
+    return tuple(out)
+
+
+class CacheInvalidationMiddleware:
+    """Pure ASGI middleware: clear the matching view-cache keys after a 2xx write."""
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+        prefixes = prefixes_for_write(scope.get("method", "GET"), scope.get("path", ""))
+        if not prefixes:
+            await self.app(scope, receive, send)
+            return
+        status = {"code": 0}
+
+        async def send_wrapper(message: dict) -> None:
+            if message.get("type") == "http.response.start":
+                status["code"] = int(message.get("status", 0))
+                if 200 <= status["code"] < 300:
+                    # Before the body goes out, so a client that reloads at once sees fresh data.
+                    invalidate_view_cache(prefixes)
+            await send(message)
+
+        await self.app(scope, receive, send_wrapper)

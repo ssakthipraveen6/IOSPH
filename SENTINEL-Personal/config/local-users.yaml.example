@@ -1,0 +1,16 @@
+# Local users for SENTINEL_DIRECTORY=local (temporary until AD/LDAP or OIDC SSO is ready).
+# Copy to config/local-users.yaml and generate password_hash values with:
+#   python -m sentinel.cli hash-password
+#
+# Supported role groups (from SENTINEL_GROUP_ROLES):
+#   sentinel-admins | sentinel-managers | sentinel-operators | sentinel-viewers
+
+users:
+  - username: sre_admin
+    display_name: SRE Admin
+    email: sre-admin@example.invalid
+    # Replace with output of: python -m sentinel.cli hash-password
+    password_hash: FILL-run-sentinel-cli-hash-password
+    groups:
+      - sentinel-admins
+    enabled: true

@@ -3,7 +3,9 @@ import { apiFetch } from "../../api/client";
 import { Skeleton } from "../../shared/Skeleton";
 import { useApi } from "../../shared/useApi";
 import { useFixRun } from "../../shared/useFixRun";
+import { useRole } from "../../shared/useRole";
 import { ViewFrame } from "../../shared/ViewFrame";
+import { labelFor } from "../../shared/labels";
 
 interface ReqItem {
   id: string;
@@ -46,6 +48,35 @@ function RequestSummary({ r }: { r: ReqItem }) {
   return text ? <div style={{ fontSize: 13, marginTop: 2 }}>{text}</div> : null;
 }
 
+const VERIFY_TEXT: Record<string, string> = {
+  pending: "Checking recovery…",
+  verified: "Recovered after the fix",
+  not_recovered: "Did not recover after the fix",
+  unknown: "Recovery could not be checked",
+};
+
+// Rollback note and recovery check result of a fix action (final plan E2.1).
+export function FixFollowUp({ r }: { r: ReqItem }) {
+  if (r.kind !== "fix_action") return null;
+  const s = r.subject ?? {};
+  const rollback = typeof s.rollback === "string" ? s.rollback : "";
+  const v = s.verify && typeof s.verify === "object" ? (s.verify as Record<string, unknown>) : null;
+  const state = v && typeof v.state === "string" ? v.state : "";
+  const bad = state === "not_recovered" || state === "unknown";
+  if (!rollback && !state) return null;
+  return (
+    <div style={{ fontSize: 12, display: "flex", flexDirection: "column", gap: 2 }}>
+      {rollback && <div style={{ color: "var(--muted)" }}>If it goes wrong: {rollback}</div>}
+      {state && (
+        <div data-testid="fix-verify" style={{ color: bad ? "var(--crit)" : state === "verified" ? "var(--ok)" : "var(--muted)" }}>
+          {VERIFY_TEXT[state] ?? state}
+          {typeof v?.detail === "string" && v.detail ? ` (${v.detail})` : ""}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function ApprovalsView() {
   const { data, error, loading, reload } = useApi<{ requests?: ReqItem[] }>("/api/approvals");
   const [stateFilter, setStateFilter] = useState("all");
@@ -54,7 +85,8 @@ export function ApprovalsView() {
   const [reasonBox, setReasonBox] = useState<{ id: string; action: "reject" | "override"; text: string } | null>(null);
   const [actionError, setActionError] = useState<{ id: string; text: string } | null>(null);
 
-  const { runOutputs, runFix } = useFixRun(() => {
+  const canAct = useRole().atLeast("operator");
+  const { runOutputs, runError, runFix } = useFixRun(() => {
     reload();
   });
 
@@ -116,28 +148,28 @@ export function ApprovalsView() {
           >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <div>
-                <strong>{r.kind}</strong> by {r.requested_by} — <span style={{ color: "var(--muted)" }}>{r.state}</span>
+                <strong>{labelFor("request_kind", r.kind)}</strong> by {r.requested_by} — <span style={{ color: "var(--muted)" }}>{labelFor("approval_state", r.state)}</span>
                 {typeof r.subject?.incident_number === "string" && (
                   <span style={{ marginLeft: 8, color: "var(--muted)" }}>({r.subject.incident_number})</span>
                 )}
                 <RequestSummary r={r} />
                 {(r.approvals?.length || r.needed_roles?.length) ? (
                   <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 2 }}>
-                    Approved: {r.approvals?.map((a) => `${a.by} (${a.role})`).join(", ") || "none"}
+                    Approved: {r.approvals?.map((a) => `${a.by} (${labelFor("role", a.role)})`).join(", ") || "none"}
                     {r.needed_roles && r.needed_roles.length > (r.approvals?.length ?? 0)
                       ? ` | Needed: ${r.needed_roles.slice(r.approvals?.length ?? 0).join(", ")}`
                       : ""}
                   </div>
                 ) : null}
               </div>
-              {r.state === "pending" && (
+              {canAct && r.state === "pending" && (
                 <div style={{ display: "flex", gap: 8 }}>
                   <button type="button" onClick={() => void act(r.id, "approve")}>Approve</button>
                   <button type="button" onClick={() => setReasonBox({ id: r.id, action: "reject", text: "" })}>Reject</button>
                   <button type="button" onClick={() => setReasonBox({ id: r.id, action: "override", text: "" })}>Emergency override</button>
                 </div>
               )}
-              {r.state === "approved" && r.kind === "fix_action" && (
+              {canAct && r.state === "approved" && r.kind === "fix_action" && (
                 <button type="button" onClick={() => void runFix(r.id)}>Run</button>
               )}
             </div>
@@ -159,6 +191,10 @@ export function ApprovalsView() {
                 </button>
                 <button type="button" onClick={() => setReasonBox(null)}>Cancel</button>
               </div>
+            )}
+            <FixFollowUp r={r} />
+            {runError?.id === r.id && (
+              <div role="alert" style={{ color: "var(--crit)", fontSize: 12 }}>Run failed: {runError.text}</div>
             )}
             {actionError?.id === r.id && (
               <div style={{ color: "var(--crit)", fontSize: 12 }}>{actionError.text}</div>

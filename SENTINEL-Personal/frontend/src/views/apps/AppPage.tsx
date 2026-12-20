@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { apiFetch } from "../../api/client";
 import { apiKey, queryClient } from "../../api/queryClient";
+import { AppMapTab } from "./AppMapTab";
+import { NetworkPathsTab } from "./NetworkPathsTab";
 import { ScopedChanges } from "../../shared/ScopedChanges";
 import { ScopedLogs } from "../../shared/ScopedLogs";
 import { DataTable } from "../../shared/DataTable";
@@ -10,6 +12,7 @@ import { AppIssues } from "../issues/IssuesView";
 import { AppTransactions } from "../traces/AppTransactions";
 import { EntityLink } from "../../shared/EntityLink";
 import { FixRequestButton } from "../../shared/FixRequestButton";
+import { FollowButton } from "../../shared/FollowButton";
 import { KpiStrip } from "../../shared/KpiStrip";
 import { Skeleton } from "../../shared/Skeleton";
 import { StatusPill, type HealthStatus } from "../../shared/StatusPill";
@@ -19,6 +22,7 @@ import { useApi } from "../../shared/useApi";
 import { useEnv } from "../../shell/EnvContext";
 import { JenkinsOps } from "./JenkinsOps";
 import type { AppCount } from "../../shared/appCounts";
+import { formatTime } from "../../shared/time";
 
 interface KeySignalItem {
   id: string;
@@ -60,10 +64,11 @@ interface AppDetail {
   app: string;
   name: string;
   pack?: string;
+  profile?: string | null;
   status: HealthStatus;
   counts?: AppCount[];
   golden_signals: Record<string, [number, number][]>;
-  components: Array<Record<string, unknown> & { id: string; name: string; kind: string; status: HealthStatus; owner_group: string }>;
+  components: Array<Record<string, unknown> & { id: string; name: string; kind: string; status: HealthStatus; owner_group: string; down_kind?: string | null }>;
   recent_logs: Array<{ at: string; level: string; message: string }>;
   open_alerts: Array<{ id: string; severity: string; message: string }>;
 }
@@ -78,9 +83,13 @@ interface ComponentDetailPayload {
 
 export function AppPage() {
   const { app, comp } = useParams<{ app: string; comp?: string }>();
+  const [searchParams, setSearchParams] = useSearchParams();
   const env = useEnv();
   const [selectedGroup, setSelectedGroup] = useState<string | null>(null);
-  const [tab, setTab] = useState<"overview" | "components" | "logs" | "changes" | "transactions" | "issues" | "ops" | "geo">("overview");
+  const urlTab = searchParams.get("tab");
+  const [tab, setTab] = useState<"overview" | "map" | "paths" | "components" | "logs" | "changes" | "transactions" | "issues" | "ops" | "geo">(
+    urlTab === "map" ? "map" : urlTab === "paths" ? "paths" : "overview"
+  );
   useEffect(() => {
     setSelectedGroup(null);
   }, [app, env]);
@@ -131,7 +140,7 @@ export function AppPage() {
         {(data?.counts ?? []).map((c) => (
           <span
             key={c.key}
-            title={c.updated_at ? `From the ${displayName} API, ${new Date(c.updated_at).toLocaleString()}` : undefined}
+            title={c.updated_at ? `From the ${displayName} API, ${formatTime(c.updated_at, "full")}` : undefined}
             style={{ fontSize: 13, padding: "2px 10px", borderRadius: 12, border: "1px solid var(--line)", background: "var(--panel)" }}
           >
             <strong>{c.value.toLocaleString()}</strong> {c.label.toLowerCase()}
@@ -174,6 +183,7 @@ export function AppPage() {
         <Link to="/features" style={{ fontSize: 12, color: "var(--muted)" }}>
           Switches
         </Link>
+        {app && <FollowButton app={app} />}
       </div>
 
       {appApi.error && !data && (
@@ -231,11 +241,17 @@ export function AppPage() {
       )}
 
       <div style={{ display: "flex", gap: 8, borderBottom: "1px solid var(--line)", paddingBottom: 8 }}>
-        {(["overview", "components", "logs", "changes", "transactions", "issues", ...(isJenkins ? ["ops" as const] : []), ...(isGeo ? ["geo" as const] : [])] as const).map((t) => (
+        {(["overview", "map", "paths", "components", "logs", "changes", "transactions", "issues", ...(isJenkins ? ["ops" as const] : []), ...(isGeo ? ["geo" as const] : [])] as const).map((t) => (
           <button
             key={t}
             type="button"
-            onClick={() => setTab(t)}
+            onClick={() => {
+              setTab(t);
+              const next = new URLSearchParams(searchParams);
+              if (t === "overview") next.delete("tab");
+              else next.set("tab", t);
+              setSearchParams(next, { replace: true });
+            }}
             style={{
               padding: "6px 12px",
               borderRadius: 4,
@@ -250,6 +266,9 @@ export function AppPage() {
           </button>
         ))}
       </div>
+
+      {tab === "map" && app && <AppMapTab appId={app} />}
+      {tab === "paths" && app && <NetworkPathsTab appId={app} />}
 
       {tab === "overview" && (
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
@@ -380,7 +399,7 @@ export function AppPage() {
           columns={[
             { key: "id", label: "Component", render: (r) => <EntityLink kind="component" id={r.id} /> },
             { key: "kind", label: "Kind" },
-            { key: "status", label: "Status", render: (r) => <StatusPill status={r.status} /> },
+            { key: "status", label: "Status", render: (r) => <StatusPill status={r.status} downKind={r.down_kind} /> },
             { key: "owner_group", label: "Owner" },
           ]}
         />

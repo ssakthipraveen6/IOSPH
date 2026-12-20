@@ -9,6 +9,8 @@ pack: jenkins
 env: stg_demo
 regions: [emea, apac]
 enabled: true
+golden_path: true
+runbook: "https://runbooks.example.invalid/demo-jenkins"
 depends_on_apps:
   - demo-artifactory
 shared: [demo-avi-emea, demo-nas-emea, demo-pg-core, demo-k8s-build, demo-corp-ldap]
@@ -20,6 +22,7 @@ components:
     owner_group: netops
     snow_ci: DEMO-CI-JNK-VIP
     region: emea
+    runbook: "https://runbooks.example.invalid/demo-jenkins-vip"
     hosts: ["demo-jenkins-vs"]
     depends_on: ["shared/demo-avi-emea"]
   - id: oc

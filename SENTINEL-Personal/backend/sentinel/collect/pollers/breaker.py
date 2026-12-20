@@ -1,8 +1,25 @@
+import secrets
 import time
 from collections.abc import Callable
 from typing import Literal, TypeVar
 
 T = TypeVar("T")
+
+
+def retry_delay_with_jitter(
+    attempt: int,
+    base_s: float = 30.0,
+    max_s: float = 900.0,
+    jitter_pct: float = 0.2,
+) -> float:
+    """Exponential backoff capped at ``max_s`` with symmetric random jitter."""
+    raw = min(base_s * (2 ** max(0, attempt)), max_s)
+    if jitter_pct <= 0:
+        return raw
+    lo = 1.0 - jitter_pct
+    hi = 1.0 + jitter_pct
+    u = secrets.randbelow(1_000_001) / 1_000_000.0
+    return raw * (lo + (hi - lo) * u)
 
 
 class BreakerOpen(Exception):

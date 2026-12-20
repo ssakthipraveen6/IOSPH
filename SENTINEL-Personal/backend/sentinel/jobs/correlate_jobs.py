@@ -180,10 +180,11 @@ def _k8s_mount_events(ctx: JobContext, inv, dep_map, since) -> list[dict]:
     return events
 
 
-def _slow_shared_items(open_alerts: list[Alert], inv) -> tuple[set[str], set[str]]:
-    """Shared LDAP and NAS items that have an open alert of their own."""
+def _slow_shared_items(open_alerts: list[Alert], inv) -> tuple[set[str], set[str], set[str]]:
+    """Shared LDAP, NAS, and SSO items that have an open alert of their own."""
     ldap: set[str] = set()
     nas: set[str] = set()
+    sso: set[str] = set()
     for a in open_alerts:
         if not a.component_id.startswith("shared/"):
             continue
@@ -195,7 +196,9 @@ def _slow_shared_items(open_alerts: list[Alert], inv) -> tuple[set[str], set[str
             ldap.add(sid)
         elif item.kind == "nas_filer":
             nas.add(sid)
-    return ldap, nas
+        elif item.kind == "sso":
+            sso.add(sid)
+    return ldap, nas, sso
 
 
 def _correlate(ctx: JobContext) -> None:
@@ -244,10 +247,10 @@ def _correlate(ctx: JobContext) -> None:
         existing = [_problem_from_row(r) for r in open_rows]
         dep_map = build_dependency_map(inv, load_links(s, ctx.now), now=ctx.now, max_age_days=cfg.link_max_age_days)
         host_changes = _recent_host_changes(s, first_alert - timedelta(minutes=cfg.host_change_lookback_minutes))
-        ldap_slow, nas_slow = _slow_shared_items(open_alerts, inv)
+        ldap_slow, nas_slow, sso_slow = _slow_shared_items(open_alerts, inv)
         problems = correlate(
             open_alerts, graph, changes, ctx.now, inventory=inv, existing=existing, switches=_ctx_switches(ctx),
-            host_changes=host_changes, ldap_slow_shared=ldap_slow, nas_slow_shared=nas_slow,
+            host_changes=host_changes, ldap_slow_shared=ldap_slow, nas_slow_shared=nas_slow, sso_slow_shared=sso_slow,
             vip_local_stats=_vip_local_stats(ctx, inv, dep_map) if open_alerts else None,
             k8s_events=_k8s_mount_events(ctx, inv, dep_map, first_alert - timedelta(minutes=cfg.group_window_minutes))
             if open_alerts else None,

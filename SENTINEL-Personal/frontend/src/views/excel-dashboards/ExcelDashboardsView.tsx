@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { apiFetch } from "../../api/client";
+import { apiFetch, getEnv } from "../../api/client";
 import { DataTable } from "../../shared/DataTable";
 import { EmptyState } from "../../shared/EmptyState";
 import { KpiStrip } from "../../shared/KpiStrip";
@@ -9,22 +9,28 @@ import { ViewFrame } from "../../shared/ViewFrame";
 import { useBootstrap } from "../../shell/useBootstrap";
 import { ChartCard, type ExcelChartPayload } from "./ChartCard";
 import { inputStyle } from "../../shared/styles";
+import { formatTime } from "../../shared/time";
 
 interface ExcelAppSummary {
   app: string;
   name?: string;
   updated_at?: string | null;
   charts?: string[];
+  status?: string;
+  progress_rows?: number;
   error?: string | null;
 }
 
 interface ExcelDashListResp {
   apps?: ExcelAppSummary[];
   unknown_files?: string[];
+  max_upload_mb?: number;
 }
 
 interface ExcelDashDetailResp {
   app: string;
+  status?: string;
+  progress_rows?: number;
   updated_at: string | null;
   error: string | null;
   warnings: string[];
@@ -58,6 +64,15 @@ export function ExcelDashboardsView() {
   const statsApi = useApi<ExcelStatsResp>("/api/excel-dashboards/stats");
   const [uploadMsg, setUploadMsg] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const pollTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (pollTimerRef.current !== null) {
+        window.clearTimeout(pollTimerRef.current);
+      }
+    };
+  }, []);
 
   const apps = listApi.data?.apps ?? [];
   const requestedApp = params.get("app") ?? "";
@@ -79,28 +94,121 @@ export function ExcelDashboardsView() {
 
   const detailApi = useApi<ExcelDashDetailResp>(detailQs);
 
-  async function handleUpload(file: File) {
-    setUploading(true);
-    setUploadMsg(null);
-    try {
-      const r = await apiFetch(`/api/excel-dashboards/upload?filename=${encodeURIComponent(file.name)}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/octet-stream" },
-        body: file,
-      });
-      if (!r.ok) {
-        setUploadMsg(await readApiError(r));
-        return;
-      }
-      const res = (await r.json()) as { app: string; charts: number; rows: number };
-      setUploadMsg(`Uploaded ${res.app}.xlsx (${res.charts} charts, ${res.rows} rows).`);
-      listApi.reload();
-      statsApi.reload();
-      detailApi.reload();
-      updateParam("app", res.app);
-    } finally {
-      setUploading(false);
+  function readCookie(name: string): string | undefined {
+    const match = document.cookie
+      .split(";")
+      .map((c) => c.trim())
+      .find((c) => c.startsWith(`${name}=`));
+    return match ? decodeURIComponent(match.slice(name.length + 1)) : undefined;
+  }
+
+  function formatMb(bytes: number): string {
+    return (bytes / (1024 * 1024)).toFixed(bytes >= 1024 * 1024 ? 1 : 2);
+  }
+
+  function pollStatus(appSlug: string) {
+    if (pollTimerRef.current !== null) {
+      window.clearTimeout(pollTimerRef.current);
     }
+    const tick = async () => {
+      try {
+        const r = await apiFetch(`/api/excel-dashboards/${encodeURIComponent(appSlug)}/status`);
+        if (!r.ok) {
+          setUploadMsg(await readApiError(r));
+          setUploading(false);
+          return;
+        }
+        const st = (await r.json()) as { status: string; progress_rows?: number; error?: string | null };
+        if (st.status === "processing") {
+          const rowsFmt = (st.progress_rows ?? 0).toLocaleString("en-US");
+          setUploadMsg(`Processing ${rowsFmt} rows...`);
+          pollTimerRef.current = window.setTimeout(() => void tick(), 3000);
+          return;
+        }
+        setUploading(false);
+        if (st.status === "error") {
+          setUploadMsg(st.error || "Failed to process Excel workbook.");
+          detailApi.reload();
+          return;
+        }
+        const rowsFmt = (st.progress_rows ?? 0).toLocaleString("en-US");
+        setUploadMsg(`Uploaded ${appSlug} (${rowsFmt} rows ready).`);
+        listApi.reload();
+        statsApi.reload();
+        detailApi.reload();
+        updateParam("app", appSlug);
+      } catch (err) {
+        setUploading(false);
+        setUploadMsg(err instanceof Error ? err.message : "Status check failed");
+      }
+    };
+    void tick();
+  }
+
+  function handleUpload(file: File) {
+    const maxMb = listApi.data?.max_upload_mb ?? 500;
+    const sizeMb = formatMb(file.size);
+    if (file.size > maxMb * 1024 * 1024) {
+      setUploadMsg(`Selected ${file.name} (${sizeMb} MB) exceeds the ${maxMb} MB limit.`);
+      return;
+    }
+
+    setUploading(true);
+    setUploadMsg(`Uploading ${file.name} (${sizeMb} MB)... 0%`);
+
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `/api/excel-dashboards/upload?filename=${encodeURIComponent(file.name)}`, true);
+    xhr.withCredentials = true;
+    xhr.setRequestHeader("Content-Type", "application/octet-stream");
+    const env = getEnv();
+    if (env) xhr.setRequestHeader("X-Sentinel-Env", env);
+    const csrf = readCookie("sentinel_csrf");
+    if (csrf) xhr.setRequestHeader("X-CSRF-Token", csrf);
+
+    xhr.upload.onprogress = (ev) => {
+      if (ev.lengthComputable && ev.total > 0) {
+        const pct = Math.min(100, Math.round((ev.loaded / ev.total) * 100));
+        setUploadMsg(`Uploading ${file.name} (${sizeMb} MB)... ${pct}%`);
+      }
+    };
+
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          const res = JSON.parse(xhr.responseText) as { app: string; status?: string; charts?: number; rows?: number };
+          if (xhr.status === 202 || res.status === "processing") {
+            setUploadMsg("Processing 0 rows...");
+            pollStatus(res.app);
+            return;
+          }
+          setUploading(false);
+          setUploadMsg(`Uploaded ${res.app}.xlsx (${res.charts ?? 0} charts, ${(res.rows ?? 0).toLocaleString("en-US")} rows).`);
+          listApi.reload();
+          statsApi.reload();
+          detailApi.reload();
+          updateParam("app", res.app);
+        } catch {
+          setUploading(false);
+          setUploadMsg("Upload succeeded, but response could not be parsed.");
+        }
+      } else {
+        setUploading(false);
+        if (xhr.status === 401) window.dispatchEvent(new CustomEvent("sentinel:auth-required"));
+        try {
+          const body = JSON.parse(xhr.responseText) as { detail?: string };
+          setUploadMsg(body.detail || `Upload failed (HTTP ${xhr.status})`);
+        } catch {
+          setUploadMsg(`Upload failed (HTTP ${xhr.status})`);
+        }
+      }
+    };
+
+    xhr.onerror = () => {
+      setUploading(false);
+      setUploadMsg("Network error during upload.");
+    };
+
+    xhr.send(file);
   }
 
   function updateParam(key: string, value: string) {
@@ -140,10 +248,10 @@ export function ExcelDashboardsView() {
               cursor: uploading ? "wait" : "pointer",
             }}
           >
-            {uploading ? "Uploading..." : "Upload .xlsx"}
+            {uploading ? "Uploading..." : "Upload .xlsx / .csv"}
             <input
               type="file"
-              accept=".xlsx"
+              accept=".xlsx,.csv"
               aria-label="Upload Excel dashboard"
               disabled={uploading}
               style={{ display: "none" }}
@@ -167,9 +275,9 @@ export function ExcelDashboardsView() {
         <section style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <KpiStrip
             items={[
-              { label: "Apps with Excel data", value: stats.total_apps },
-              { label: "Total charts", value: stats.total_charts },
-              { label: "Total rows", value: stats.total_rows },
+              { label: "Apps with Excel data", value: stats.total_apps.toLocaleString() },
+              { label: "Total charts", value: stats.total_charts.toLocaleString() },
+              { label: "Total rows", value: stats.total_rows.toLocaleString() },
               {
                 label: "Visible fields filter",
                 value: stats.visible_columns.length > 0 ? stats.visible_columns.join(", ") : "All columns",
@@ -192,8 +300,16 @@ export function ExcelDashboardsView() {
                   </button>
                 ),
               },
-              { key: "chart_count", label: "Charts" },
-              { key: "row_count", label: "Rows" },
+              {
+                key: "chart_count",
+                label: "Charts",
+                render: (row) => Number(row.chart_count ?? 0).toLocaleString(),
+              },
+              {
+                key: "row_count",
+                label: "Rows",
+                render: (row) => Number(row.row_count ?? 0).toLocaleString(),
+              },
               {
                 key: "fields",
                 label: "Visible fields",
@@ -202,7 +318,7 @@ export function ExcelDashboardsView() {
               {
                 key: "updated_at",
                 label: "Updated",
-                render: (row) => (row.updated_at ? new Date(String(row.updated_at)).toLocaleString() : "—"),
+                render: (row) => (row.updated_at ? formatTime(String(row.updated_at), "short") : "—"),
               },
             ]}
           />

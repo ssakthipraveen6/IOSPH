@@ -22,3 +22,7 @@ import sentinel.security.scan  # noqa: F401
 import sentinel.settings_store  # noqa: F401
 import sentinel.jobs.db_jobs  # noqa: F401
 import sentinel.logs.saved  # noqa: F401
+import sentinel.event_intake  # noqa: F401
+import sentinel.predict.model_state  # noqa: F401
+import sentinel.renewals  # noqa: F401
+import sentinel.subscriptions  # noqa: F401

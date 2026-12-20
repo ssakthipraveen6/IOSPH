@@ -39,6 +39,11 @@ class ProbeConfig:
     connections_interval_seconds: int = 300
     ignore_ports: list[int] = field(default_factory=lambda: [22, 3389, 5985, 5986, 4317, 4318])
     ignore_ips: list[str] = field(default_factory=list)
+    # Optional Final Plan checks (empty = off):
+    paths: list[dict[str, Any]] = field(default_factory=list)
+    services: list[str] = field(default_factory=list)
+    cert_paths: list[str] = field(default_factory=list)
+    jenkins_agent_files: list[str] = field(default_factory=list)
     state_file: str = "probe-state.json"
 
     @classmethod

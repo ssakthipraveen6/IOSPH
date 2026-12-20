@@ -28,6 +28,22 @@ class AlertRuleBody(BaseModel):
     all_of: list[str] = []
 
 
+def _serialize_rule(r: AlertRuleRow) -> dict:
+    return {
+        "id": r.id,
+        "name": r.name,
+        "kind": r.kind,
+        "query": r.query,
+        "op": r.op,
+        "threshold": r.threshold,
+        "for_s": r.for_s,
+        "severity": r.severity,
+        "scope": r.scope,
+        "notify": r.notify,
+        "all_of": r.all_of,
+    }
+
+
 @router.get("/rules")
 def list_rules(
     request: Request,
@@ -59,22 +75,7 @@ def list_rules(
             }
             for r in sorted(builtin.values(), key=lambda r: r.id)
         ],
-        "rules": [
-            {
-                "id": r.id,
-                "name": r.name,
-                "kind": r.kind,
-                "query": r.query,
-                "op": r.op,
-                "threshold": r.threshold,
-                "for_s": r.for_s,
-                "severity": r.severity,
-                "scope": r.scope,
-                "notify": r.notify,
-                "all_of": r.all_of,
-            }
-            for r in rows
-        ]
+        "rules": [_serialize_rule(r) for r in rows]
     }
 
 
@@ -99,7 +100,15 @@ def create_rule(
     )
     session.add(row)
     session.commit()
-    record(session, user.username, "alert_rule.create", row.id, {"name": row.name})
+    record(
+        session,
+        user.username,
+        "alert_rule.create",
+        row.id,
+        {"name": row.name},
+        before=None,
+        after=_serialize_rule(row),
+    )
     return {"id": row.id, "name": row.name}
 
 

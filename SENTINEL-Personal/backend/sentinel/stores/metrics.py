@@ -126,8 +126,10 @@ class MetricsClient:
             return f"{{{matcher}}}"
         return None
 
-    def instant(self, query: str, extra_filters: list[str] | None = None) -> list[Sample]:
+    def instant(self, query: str, extra_filters: list[str] | None = None, time: float | None = None) -> list[Sample]:
         params: dict = {"query": query}
+        if time is not None:
+            params["time"] = str(time)
         combined = self._apply_filters(extra_filters)
         if combined:
             # VictoriaMetrics joins multiple extra_filters[] with AND; combine into one OR selector.

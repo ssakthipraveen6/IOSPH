@@ -138,6 +138,7 @@ def get_app(
                 "hosts": comp.hosts,
                 "status": status,
                 "reason": st.reason if st else None,
+                "down_kind": st.down_kind if st else None,
             }
         )
     comps.sort(key=lambda c: (-SEVERITY_ORDER[c["status"]], c["id"]))

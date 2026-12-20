@@ -38,10 +38,11 @@ first run. Lines below are for both files (the `.example` is 2 lines shorter: su
 | 26 | `SENTINEL_PUBLIC_URL` | `https://FILL-sentinel-url` | URL users open (the Avi VIP FQDN) |
 | 27–29 | `SENTINEL_TLS_CERTFILE`, `_KEYFILE`, `SENTINEL_CA_BUNDLE` | `C:\sentinel\certs\...` | keep paths; place the files there (see `infra/pre-req/05-certs-and-iis`) |
 | 31 | `SENTINEL_FORWARDED_ALLOW_IPS` | `["FILL-avi-se-ip-1","FILL-avi-se-ip-2"]` | Avi Service Engine IPs |
+| 35 | `SENTINEL_SECRETS_FILE` | `C:\sentinel\config\secrets.yaml` | keep: `install.ps1` copies the bundle's `secrets.yaml` there on the first install and never overwrites it (section 2) |
 | 43 | `SENTINEL_INVENTORY_DIR` | `C:\sentinel\inventory` | your Git checkout of the inventory (section 5) |
 | 45 | `SENTINEL_EXCEL_DASHBOARDS_DIR` | `C:\sentinel\excel-dashboards` | folder for `<app>.xlsx` workbooks (see [excel-dashboards.md](../guides/excel-dashboards.md)) |
 | 48 | `SENTINEL_ARCHIVE_DIR` | `\\FILL-nas-host\sentinel` | UNC path of the NAS share for archive and backups |
-| 57 | `SENTINEL_DATABASE_URL` | `...@FILL-postgres-host:5432/sentinel...` | PostgreSQL 16 host; **no password in the URL** |
+| 57 | `SENTINEL_DATABASE_URL` | `...@FILL-postgres-host:5432/sentinel?sslmode=verify-full&sslrootcert=C:/sentinel/certs/corp-ca.pem` | PostgreSQL 16 host; **no password in the URL**; `sslrootcert` is the CA file of line 29, with `/` |
 | 58 | `SENTINEL_DATABASE_PASSWORD_SECRET` | `postgres-password` | CyberArk name of the DB password (must be in `secrets.yaml`) |
 | 65 | `SENTINEL_VICTORIA_NODES` | `["https://FILL-vm1:8428","https://FILL-vm2:8428"]` | both VictoriaMetrics nodes |
 | 71 | `SENTINEL_CLICKHOUSE_NODES` | `["https://FILL-ch1:8443","https://FILL-ch2:8443"]` | both ClickHouse RHEL VMs |
@@ -59,7 +60,7 @@ first run. Lines below are for both files (the `.example` is 2 lines shorter: su
 | 110 | `SENTINEL_LDAP_BASE_DN` | `FILL-DC=corp,DC=local` | your base DN, e.g. `DC=bank,DC=local` |
 | 111 | `SENTINEL_LDAP_UPN_SUFFIX` | `FILL-corp.local` | UPN suffix, e.g. `bank.local` |
 | 113 | `SENTINEL_GROUP_ROLES` | `sentinel-viewers` ... | your AD group names for each role |
-| 115–116 | `SENTINEL_ADMIN_USERS`, `SENTINEL_VIEWER_USERS` | `["dev","admin"]`, `["user"]` | default admin & viewer usernames (add extra members manually here) |
+| 115–116 | `SENTINEL_ADMIN_USERS`, `SENTINEL_VIEWER_USERS` | `[]`, `[]` | keep `[]`: roles come from the AD groups of line 113. A name here gets that role whatever its groups; `setup-check` flags `dev` / `admin` |
 | 126–128 | `SENTINEL_SSO_*` | `false` / empty | optional OIDC SSO (`SENTINEL_SSO_ENABLED`, `_ISSUER`, `_CLIENT_ID`) |
 | 137 | `SENTINEL_SERVICENOW_URL` | `https://FILL-servicenow-instance` | ServiceNow instance URL (empty = ITSM off) |
 | 140 | `SENTINEL_INTERNAL_ASSIGNMENT_GROUP` | `FILL-your-team-assignment-group` | your ServiceNow assignment group |
@@ -96,6 +97,9 @@ first run. Lines below are for both files (the `.example` is 2 lines shorter: su
 
 Each `*_SECRET` key in `sentinel.env` and each `secret:` in an app YAML must have an entry
 here. `setup-check` reports any that do not.
+
+On the VMs this file is `C:\sentinel\config\secrets.yaml` (line 35): `install.ps1` copies it there on
+the first install and never overwrites it. After an upgrade, `setup-check` names any new secret; add it there.
 
 `config/redaction.yaml` (lines 1–35): add regexes for any bank-specific token or header
 format before turning log ingestion on. No placeholders to fill.
@@ -183,5 +187,22 @@ Change these in `sentinel.env` (prefix `SENTINEL_`), not in the code:
 
 ## 7. Before shipping to staging / production
 
-1. **Rebuild the UI bundle:** run `infra/deploy/build-bundle.ps1` (which runs `npm run build` into `frontend/dist`) so `ui-dist` contains the latest frontend views and assets.
-2. **Configure the static 502/503 fallback:** point your Avi VIP / IIS / Nginx `502`/`503` error page to `frontend/public/unavailable.html` (copied to `ui-dist/unavailable.html` on build).
+1. **Database migrations:** run `alembic upgrade head` (through `0031_alert_noise`, which adds `alerts.noise`; `0029_view_usage` adds per-user view usage tracking).
+2. **External Excel/CSV charts (optional):** define chart types (`line`, `bar`, `pie`, `donut`, `stat`, `table`) in `config/excel-charts.yaml` without modifying exported reports.
+3. **Key defaults confirmed for go-live:** `SENTINEL_ADMIN_REQUIRES_SSO` stays `false` (SSO, LDAP, or password allowed for every role); `SENTINEL_AT_RISK_DAYS` defaults to `14`; `SENTINEL_AI_PRICE_PER_1K_TOKENS` is optional (when empty, `/api/apps/{app_id}/ai-usage` reports `"price not set"`).
+4. **Rebuild the UI bundle:** run `infra/deploy/build-bundle.ps1` (which runs `npm run build` into `frontend/dist`) so `ui-dist` contains the latest frontend views and assets.
+5. **Configure the static 502/503 fallback:** point your Avi VIP / IIS / Nginx `502`/`503` error page to `frontend/public/unavailable.html` (copied to `ui-dist/unavailable.html` on build).
+6. **Clean up demo data after STG validation:** run `scripts/remove-demo.py` (dry-run), then `--apply` to disable `stg_demo`, hide the `DEMO` button, and back up/remove `fixtures/*demo*`.
+
+<!-- claude-docs-sync-1220 -->
+## Settings and steps added on 20 Dec
+
+| Setting / step | What to fill | Where |
+| --- | --- | --- |
+| `SENTINEL_CYBERARK_PVWA_URL`, `SENTINEL_CYBERARK_EXPIRY_PROPERTY` | PVWA URL and the property that holds expiry (read-only user; never retrieves passwords) | `config/sentinel.env` |
+| `SENTINEL_UI_TIME_ZONE` | e.g. `Asia/Kolkata` | `config/sentinel.env` |
+| `SENTINEL_API_WORKERS`, `SENTINEL_API_RATE_LIMIT_ENABLED` | API processes (default 1); rate limits are per process | `config/sentinel.env` |
+| `SENTINEL_SELF_SLO_TARGETS` | targets for Platform health; empty shows "target not set" | `config/sentinel.env` |
+| `SENTINEL_LOGS_STORED_COLUMNS` | `true` only after `infra/pre-req/03-clickhouse-rhel/sql/apply-otel-logs-additions.sh` ran (go-live guide Step 2.7 item 8) | `config/sentinel.env` |
+| `SENTINEL_MAP_HISTORY_LOOKBACK_DAYS`, `SENTINEL_UI_AGENTS_WARN_PCT`, `SENTINEL_UI_AGENTS_CRIT_PCT` | optional | `config/sentinel.env` |
+| Per-app `credentials:`, licence dates, Jenkins OC URLs, Nexus IQ nodes (`avi_member`, `admin_port`) | real values; `FILL-` values stay disabled and are never polled | `inventory/apps/*.yaml` |

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { apiFetch } from "../../api/client";
 import { DataTable } from "../../shared/DataTable";
 import { StatTile } from "../../shared/StatTile";
@@ -28,7 +29,9 @@ interface FleetData {
 }
 
 export function CollectorsView() {
-  const [stateFilter, setStateFilter] = useState("");
+  // ?state=silent comes from the Home "Agents online" tile.
+  const [searchParams] = useSearchParams();
+  const [stateFilter, setStateFilter] = useState(() => searchParams.get("state") ?? "");
   const [appFilter, setAppFilter] = useState("");
   const [actionMsg, setActionMsg] = useState<string | null>(null);
 

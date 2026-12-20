@@ -4,16 +4,47 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from sentinel.auth.roles import Role, SessionUser, require_role
 from sentinel.envscope import request_scope
-from sentinel.stores.logs import LogQuery, LogStore
+from sentinel.stores.logs import LATE_AFTER_S, LogQuery, LogStore, arrival_delay_s, is_redacted, observed_at
 from sentinel.stores.metrics import StoreUnavailable
 
 router = APIRouter(prefix="/api/logs", tags=["logs"])
 
 
+# Final plan C4: a search longer than this must name an app, component, host or level.
+UNFILTERED_SCAN_LIMIT = timedelta(hours=24)
+_SCOPE_FIELDS = {"app", "component", "host", "level"}
+
+
 def _parse_iso(val: str) -> datetime:
     cleaned = val.replace("Z", "+00:00").replace(" 00:00", "+00:00")
-    dt = datetime.fromisoformat(cleaned)
+    try:
+        dt = datetime.fromisoformat(cleaned)
+    except ValueError:
+        raise HTTPException(status_code=422, detail=f"Not a valid time: {val[:40]}") from None
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def _require_filter_for_long_scan(start: datetime, end: datetime, *filters: str | None) -> None:
+    """Refuse a raw scan over 24 h that names no app, component, host or level."""
+    if (end - start) > UNFILTERED_SCAN_LIMIT and not any(f for f in filters):
+        raise HTTPException(
+            status_code=422,
+            detail="Searches longer than 24 hours need an app, component, host or level filter.",
+        )
+
+
+def _query_names_scope(q: str) -> bool:
+    """True when a query-language string filters on app, component, host or level."""
+    from sentinel.logs.query import tokenize
+
+    try:
+        toks = tokenize(q or "")
+    except Exception:  # noqa: BLE001 - parse errors are reported by parse_query
+        return False
+    return any(
+        t.kind == "WORD" and t.value.lower() in _SCOPE_FIELDS and i + 1 < len(toks) and toks[i + 1].kind == "COLON"
+        for i, t in enumerate(toks)
+    )
 
 
 def _parse_bounds(
@@ -28,6 +59,8 @@ def _parse_bounds(
         if b_dt < end:
             end = b_dt
     start = _parse_iso(from_ts) if from_ts else end - timedelta(hours=1)
+    if end < start:
+        raise HTTPException(status_code=422, detail="The end time is before the start time")
     if (now - start) > timedelta(days=30):
         raise HTTPException(status_code=400, detail="Logs are kept 30 days")
     return start, end
@@ -48,6 +81,7 @@ def search_logs(
 ) -> dict:
     log_store: LogStore = request.app.state.log_store
     start, end = _parse_bounds(from_ts, to_ts, before)
+    _require_filter_for_long_scan(start, end, app, component, host, level)
     query = LogQuery(
         start=start,
         end=end,
@@ -64,20 +98,27 @@ def search_logs(
     except StoreUnavailable:
         return {"lines": [], "next_before": None, "degraded": True}
 
-    out = [
-        {
-            "at": line.at.isoformat().replace("+00:00", "Z"),
-            "app": line.app,
-            "component": line.component,
-            "host": line.host,
-            "level": line.level,
-            "message": line.message,
-            "attributes": line.attributes,
-        }
-        for line in lines
-    ]
+    out = [_line_out(line) for line in lines]
     next_before = out[-1]["at"] if out else None
     return {"lines": out, "next_before": next_before}
+
+
+def _line_out(line) -> dict:
+    """One log line for the UI, with arrival delay and redaction flag (final plan C1)."""
+    seen = observed_at(line)
+    return {
+        "at": line.at.isoformat().replace("+00:00", "Z"),
+        "app": line.app,
+        "component": line.component,
+        "host": line.host,
+        "level": line.level,
+        "message": line.message,
+        "attributes": line.attributes,
+        "observed_at": seen.isoformat().replace("+00:00", "Z") if seen else None,
+        "delay_s": arrival_delay_s(line),
+        "late": (arrival_delay_s(line) or 0) > LATE_AFTER_S,
+        "redacted": is_redacted(line),
+    }
 
 
 def _scoped_query(request: Request, start: datetime, end: datetime, app: str | None, component: str | None,
@@ -130,12 +171,16 @@ def log_facets(
 ) -> dict:
     """Top values of app, component, host and level among the matching lines."""
     start, end = _parse_bounds(from_ts, to_ts, None)
+    _require_filter_for_long_scan(start, end, app, component, host, level)
     log_store: LogStore = request.app.state.log_store
     try:
         facets = log_store.facets(_scoped_query(request, start, end, app, component, host, level, q))
     except (StoreUnavailable, AttributeError, NotImplementedError):
         return {"app": [], "component": [], "host": [], "level": [], "degraded": True}
-    return {k: [list(pair) for pair in v] for k, v in facets.items()}
+    out: dict = {k: [list(pair) for pair in facets.get(k, [])] for k in ("app", "component", "host", "level")}
+    if any(k not in facets for k in ("app", "component", "host", "level")):
+        out["degraded"] = True  # one facet query timed out or failed; the others are shown
+    return out
 
 
 from pydantic import BaseModel
@@ -166,6 +211,7 @@ def run_log_query(
     _user: SessionUser = Depends(require_role(Role.viewer)),
 ) -> dict:
     start, end = _parse_bounds(body.from_ts, body.to_ts, None)
+    _require_filter_for_long_scan(start, end, body.app, "scoped" if _query_names_scope(body.q) else None)
     try:
         ast = parse_query(body.q)
     except QueryParseError as exc:
@@ -291,22 +337,39 @@ def delete_saved_search(
     return {"deleted": search_id}
 
 
+TAIL_MAX_WINDOW = timedelta(minutes=5)
+
+
 @router.get("/tail")
 def tail_logs(
     request: Request,
     q: str | None = None,
     after: str | None = None,
+    app: str | None = None,
+    component: str | None = None,
+    host: str | None = None,
+    level: str | None = None,
     limit: int = Query(default=500, ge=1, le=500),
     _user: SessionUser = Depends(require_role(Role.viewer)),
 ) -> dict:
+    """New lines since ``after`` (the newest line on screen), with the same filters as the
+    search. The window is capped at 5 minutes so a tab left open never scans hours."""
     now = datetime.now(timezone.utc)
-    start = _parse_iso(after) if after else now - timedelta(seconds=30)
+    if after:
+        # Strictly after the newest line already shown, so it is not sent twice.
+        start = max(_parse_iso(after) + timedelta(milliseconds=1), now - TAIL_MAX_WINDOW)
+    else:
+        start = now - timedelta(seconds=30)
     log_store: LogStore = request.app.state.log_store
     try:
         lines = log_store.search(
             LogQuery(
                 start=start,
                 end=now,
+                app=app or None,
+                component=component or None,
+                host=host or None,
+                min_level=level or None,
                 text=q,
                 limit=limit,
                 components=sorted(request_scope(request).components),
@@ -314,20 +377,7 @@ def tail_logs(
         )
     except StoreUnavailable:
         return {"lines": [], "degraded": True}
-    return {
-        "lines": [
-            {
-                "at": ln.at.isoformat().replace("+00:00", "Z"),
-                "app": ln.app,
-                "component": ln.component,
-                "host": ln.host,
-                "level": ln.level,
-                "message": ln.message,
-                "attributes": ln.attributes,
-            }
-            for ln in lines
-        ]
-    }
+    return {"lines": [_line_out(ln) for ln in lines]}
 
 
 @router.get("/context")

@@ -34,3 +34,9 @@ flowchart LR
         MAPI -->|"INC / RITM / CHG + _classify_issue_type()"| CHARTS["BarChart & Donut Visuals"]
         FEAT["FeaturesView (Admin Only)"] -->|"Mandatory Reason + Track 'by'"| SWAPI["api/switches.py: set_switch() -> view_gate"]
     end
+
+    %% <!-- claude-docs-sync-1220 -->
+    %% 20 Dec: health states no_data/stale/unreachable (all count as down), CyberArk PVWA+CCP expiry job,
+    %% fix-action verify job, API rate limits + cache clearing, ClickHouse log additions (optional), self-SLOs.
+    S20A["API write"] --> S20M["CacheInvalidationMiddleware"] --> S20R["cached reads cleared"]
+    S20F["Fix action run"] --> S20V["verify_fix_runs: verified / not_recovered / unknown"]

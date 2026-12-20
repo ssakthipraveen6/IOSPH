@@ -121,8 +121,7 @@ $env:SENTINEL_CONFIG_FILE = "C:\sentinel\config\sentinel.env"   # or sentinel.de
 .\.venv\Scripts\sentinel.exe smoke --url https://<sentinel-host>   # HTTP smoke test of a running API
 .\.venv\Scripts\sentinel.exe ports                  # firewall ports table
 .\.venv\Scripts\sentinel.exe inventory check        # validate the inventory YAML
-# Load sentinel.env variables into process env first if running alembic manually, or let install.ps1 run it
-.\.venv\Scripts\python.exe -m alembic upgrade head  # database migrations
+.\.venv\Scripts\python.exe -m alembic upgrade head  # database migrations (reads SENTINEL_CONFIG_FILE, default C:\sentinel\config\sentinel.env)
 ```
 
 `docs\rollout\production-readiness-map.md` lists each value `setup-check` asks for, by file and line.
@@ -155,7 +154,7 @@ DEMO is refused when `SENTINEL_ENVIRONMENT=prod` (`SENTINEL_DEMO_ENV` must be fa
   The API also logs `Slow request GET /api/...: 1558.9ms (vm=..., ch=...)` for slow calls.
 
 ```powershell
-curl.exe -i http://127.0.0.1:8000/api/health
+curl.exe -i http://127.0.0.1:8000/api/ping
 ```
 
 In the browser: F12, Network tab, click the request; Headers shows both values.
@@ -197,4 +196,32 @@ cd SENTINEL-Personal\backend
 # Frontend
 cd SENTINEL-Personal\frontend
 npx tsc -b; npx vitest run; npx eslint .
+```
+
+## Demo Cleanup Script (`scripts/remove-demo.py`)
+
+Run from `SENTINEL-Personal/` after STG/PROD validation is complete:
+
+```powershell
+# Dry-run preview (default, makes no changes)
+backend\.venv\Scripts\python.exe scripts\remove-demo.py
+
+# Disable SENTINEL_DEMO_ENV, hide the UI DEMO button, back up & delete fixtures/*demo*
+backend\.venv\Scripts\python.exe scripts\remove-demo.py --apply
+
+# List all remaining demo references in backend/frontend/tests
+backend\.venv\Scripts\python.exe scripts\remove-demo.py --check
+
+# Optional: remove backend/sentinel/demo/ only after --check shows 0 imports
+backend\.venv\Scripts\python.exe scripts\remove-demo.py --apply --delete-demo-package
+```
+
+## Export Firewall Request List (`sentinel paths --export`)
+
+Export all auto-derived connectivity paths from `inventory/` to a CSV file for the network/firewall team:
+
+```powershell
+Set-Location SENTINEL-Personal\backend
+$env:SENTINEL_INVENTORY_DIR="..\inventory"
+.\.venv\Scripts\python.exe -m sentinel.cli paths --export ..\infra\deploy\firewall-paths.csv
 ```

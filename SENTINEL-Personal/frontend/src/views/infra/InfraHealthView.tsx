@@ -63,7 +63,7 @@ export function InfraHealthView() {
   const silentHosts = (data?.hosts ?? []).filter((h) => h.status === "no_data").length;
 
   return (
-    <ViewFrame title="Infrastructure health" loading={loading && !data} error={error}>
+    <ViewFrame title="Infrastructure" loading={loading && !data} error={error}>
       {data?.unavailable && (
         <div
           role="status"

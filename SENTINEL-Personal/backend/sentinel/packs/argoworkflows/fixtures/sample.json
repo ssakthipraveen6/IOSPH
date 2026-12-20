@@ -1,0 +1,26 @@
+{
+  "routes": {
+    "/api/v1/workflows/argo": {
+      "items": [
+        {
+          "metadata": {
+            "name": "wf-running"
+          },
+          "status": {
+            "phase": "Running",
+            "startedAt": "2026-01-01T00:00:00Z"
+          }
+        },
+        {
+          "metadata": {
+            "name": "wf-failed"
+          },
+          "status": {
+            "phase": "Failed",
+            "finishedAt": "2026-01-01T00:00:00Z"
+          }
+        }
+      ]
+    }
+  }
+}

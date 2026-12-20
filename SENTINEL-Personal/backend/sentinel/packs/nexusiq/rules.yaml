@@ -1,0 +1,50 @@
+# Nexus IQ active/passive behind one Avi pool (Praveen 19 Dec). The serving node is the pool
+# member that is enabled (avi_pool_member_enabled, from the Avi pool config); a node's "member"
+# label is its URL host or the component label avi_member, so it must match the Avi pool
+# server name (hostname, or IP when the pool lists IPs).
+
+- id: nexusiq-serving-node-down
+  name: Nexus IQ serving node down (users are affected)
+  kind: threshold
+  query: >-
+    max by (member) (avi_pool_member_enabled{sentinel_app="nexusiq"} == 1)
+    and on (member) (nexusiq_node_up{sentinel_app="nexusiq"} == 0)
+  op: '>='
+  threshold: 1
+  for_s: 120
+  severity: critical
+  scope:
+    app: nexusiq
+
+- id: nexusiq-node-down
+  name: Nexus IQ node down (no failover available)
+  kind: threshold
+  query: nexusiq_node_up
+  op: '<'
+  threshold: 1
+  for_s: 300
+  severity: warning
+  scope:
+    app: nexusiq
+
+- id: nexusiq-healthcheck-failing
+  name: Nexus IQ health check failing (no failover available)
+  kind: threshold
+  query: min by (node) (nexusiq_healthcheck_ok{sentinel_app="nexusiq"})
+  op: '<'
+  threshold: 1
+  for_s: 600
+  severity: warning
+  scope:
+    app: nexusiq
+
+- id: nexusiq-both-nodes-enabled
+  name: Nexus IQ both nodes enabled in the Avi pool (risk of two writers on the shared database)
+  kind: threshold
+  query: count(avi_pool_member_enabled{sentinel_app="nexusiq"} == 1)
+  op: '>'
+  threshold: 1
+  for_s: 300
+  severity: warning
+  scope:
+    app: nexusiq

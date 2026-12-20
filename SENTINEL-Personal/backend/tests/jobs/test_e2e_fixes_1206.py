@@ -107,7 +107,9 @@ def test_signal_coverage_flags_metrics_no_collector_writes(tmp_path):
 
     assert sc.metrics_in('avg(rate(foo_total{a="b"}[5m])) / max by (x) (bar_ms)') == ["foo_total", "bar_ms"]
     assert sc.is_produced("pack_up") and sc.is_produced("system_cpu_time_seconds_total")
-    assert not sc.is_produced("bitbucket_mirror_sync_lag_seconds")
+    # Plan 18 Step 4 implemented real mirror sync lag collection in packs/bitbucket/poller.py
+    assert sc.is_produced("bitbucket_mirror_sync_lag_seconds")
+    assert not sc.is_produced("no_such_collector_metric_xyz")
     store = _example_store(tmp_path)
     rows = sc.coverage(store.everything, {"pack_up"})
     states = {r["state"] for r in rows}

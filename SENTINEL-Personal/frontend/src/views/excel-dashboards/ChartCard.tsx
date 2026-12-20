@@ -10,7 +10,7 @@ import { readApiError } from "../../shared/useApi";
 export interface ExcelChartPayload {
   chart: string;
   title: string;
-  type: "line" | "bar" | "pie" | "stat" | "table";
+  type: "line" | "bar" | "pie" | "donut" | "stat" | "table";
   unit: string;
   x: string | null;
   y: string[];
@@ -141,7 +141,7 @@ export function ChartCard({ appId, initial }: ChartCardProps) {
         />
       )}
 
-      {chart.type === "pie" && (
+      {(chart.type === "pie" || chart.type === "donut") && (
         <Donut
           slices={chart.labels
             .map((lbl, idx) => ({ label: lbl, value: chart.series[0]?.values[idx] ?? 0 }))

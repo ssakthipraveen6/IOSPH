@@ -10,8 +10,8 @@ describe("Sidebar", () => {
         <Sidebar collapsed={false} onToggle={() => {}} />
       </MemoryRouter>
     );
-    const impact = screen.getByText("Impact map").closest("a, button");
-    expect(impact).toHaveAttribute("aria-disabled", "true");
+    const estate = screen.getByText("Estate map").closest("a, button");
+    expect(estate).toHaveAttribute("aria-disabled", "true");
   });
 
   it("enables phase 2 and 3 items when maxPhase is 3", () => {
@@ -20,8 +20,18 @@ describe("Sidebar", () => {
         <Sidebar collapsed={false} onToggle={() => {}} maxPhase={3} />
       </MemoryRouter>
     );
-    const impact = screen.getByText("Impact map").closest("a, button");
-    expect(impact?.tagName).toBe("A");
+    const estate = screen.getByText("Estate map").closest("a, button");
+    expect(estate?.tagName).toBe("A");
+  });
+
+  it("counts 33 menu entries for admin", () => {
+    render(
+      <MemoryRouter initialEntries={["/home"]}>
+        <Sidebar collapsed={false} onToggle={() => {}} maxPhase={3} userRole="admin" />
+      </MemoryRouter>
+    );
+    const links = screen.getAllByRole("link");
+    expect(links.length).toBe(33);
   });
 
   it("renders all 7 agreed menu groups", () => {
@@ -47,13 +57,12 @@ describe("Sidebar", () => {
     expect(screen.getByText("Home")).toBeTruthy();
   });
 
-  it("hides admin-only Features link for non-admin users", () => {
+  it("hides admin-only Settings link for non-admin users", () => {
     render(
       <MemoryRouter initialEntries={["/home"]}>
         <Sidebar collapsed={false} onToggle={() => {}} maxPhase={3} userRole="viewer" />
       </MemoryRouter>
     );
-    expect(screen.queryByText("Features")).toBeNull();
     expect(screen.queryByText("Settings")).toBeNull();
     expect(screen.getByText("Home")).toBeTruthy();
   });

@@ -19,6 +19,11 @@ from sentinel.db import get_session
 router = APIRouter(prefix="/api/problems", tags=["problems"])
 
 
+def problem_priority(affected_apps: list[str] | None) -> str:
+    """P1 when a problem hits more than one app, else P2 (the Home tile and Problems filter use this)."""
+    return "P1" if len(affected_apps or []) > 1 else "P2"
+
+
 class VerdictBody(BaseModel):
     verdict: Literal["confirmed", "rejected"]
     # With "rejected": what really caused the problem (a component, server, VIP, NAS or shared item).
@@ -57,6 +62,7 @@ def list_problems(
                 "candidates": p.candidates,
                 "affected_components": p.affected_components,
                 "affected_apps": p.affected_apps,
+                "priority": problem_priority(p.affected_apps),
                 "at_risk_apps": p.at_risk_apps,
                 "started_at": p.started_at.isoformat().replace("+00:00", "Z"),
                 "likely_change": p.likely_change,
@@ -80,10 +86,20 @@ def set_verdict(
     row = session.get(ProblemRow, prob_id)
     if row is None:
         raise HTTPException(status_code=404, detail="Problem not found")
+    before = {"verdict": row.verdict, "actual_root": row.actual_root}
     row.verdict = body.verdict
     row.actual_root = (body.actual_root or "").strip() or None if body.verdict == "rejected" else None
+    after = {"verdict": row.verdict, "actual_root": row.actual_root}
     session.commit()
-    record(session, user.username, "problem.verdict", prob_id, {"verdict": body.verdict, "actual_root": row.actual_root})
+    record(
+        session,
+        user.username,
+        "problem.verdict",
+        prob_id,
+        {"verdict": body.verdict, "actual_root": row.actual_root},
+        before=before,
+        after=after,
+    )
     return {"id": prob_id, "verdict": row.verdict, "actual_root": row.actual_root}
 
 

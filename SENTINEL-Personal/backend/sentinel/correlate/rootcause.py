@@ -124,3 +124,78 @@ def rank(
 
     ranked.sort(key=lambda r: (-r.score, r.first_anomaly_at))
     return ranked
+
+
+def build_diagnosis_evidence(
+    candidate: RankedCause | Any | None,
+    *,
+    deps_normal: tuple[str, ...] | list[str] = (),
+    deps_unknown: tuple[str, ...] | list[str] = (),
+) -> dict[str, Any]:
+    """Build structured diagnosis evidence for a ranked root-cause candidate.
+
+    Confidence formula (deterministic, backwards-compatible):
+      - If ``candidate`` is ``None``, returns ``"low"``.
+      - Base points = 0
+      - ``+2`` when the candidate has non-empty ``evidence`` and at least 1 signal
+      - ``+1`` when the candidate has 2 or more distinct signals
+      - ``+1`` when the candidate is correlated with a recent ``change``
+      - ``+1`` when ``candidate.score >= 5.0``
+      - ``-1`` per entry in ``deps_unknown`` (capped at ``-2``)
+      - Thresholds: ``>= 4`` -> ``"high"``, ``>= 2`` -> ``"medium"``, else ``"low"``.
+
+    Returns ``{"confidence", "evidence", "counter_evidence", "data_gaps"}``.
+    """
+    normal_list = [str(d) for d in deps_normal]
+    unknown_list = [str(d) for d in deps_unknown]
+
+    counter_evidence = [f"{d} reported normal (no matching anomaly)" for d in normal_list]
+    data_gaps = [f"{d} telemetry unknown or unavailable" for d in unknown_list]
+
+    if candidate is None:
+        return {
+            "confidence": "low",
+            "evidence": [],
+            "counter_evidence": counter_evidence,
+            "data_gaps": ["No anomalous candidate found in dependency graph", *data_gaps],
+        }
+
+    evidence: list[str] = []
+    ev_text = str(getattr(candidate, "evidence", "") or "").strip()
+    if ev_text:
+        evidence.append(ev_text)
+
+    signals = list(getattr(candidate, "signals", None) or [])
+    if len(signals) >= 2:
+        evidence.append(f"{len(signals)} correlated signals: {', '.join(str(s) for s in signals)}")
+
+    change = getattr(candidate, "change", None)
+    if change:
+        evidence.append(f"Correlated with recent change {change}")
+
+    raw_score = float(getattr(candidate, "score", 0.0) or 0.0)
+
+    points = 0
+    if ev_text and signals:
+        points += 2
+    if len(signals) >= 2:
+        points += 1
+    if change:
+        points += 1
+    if raw_score >= 5.0:
+        points += 1
+    points -= min(len(unknown_list), 2)
+
+    if points >= 4:
+        confidence = "high"
+    elif points >= 2:
+        confidence = "medium"
+    else:
+        confidence = "low"
+
+    return {
+        "confidence": confidence,
+        "evidence": evidence,
+        "counter_evidence": counter_evidence,
+        "data_gaps": data_gaps,
+    }

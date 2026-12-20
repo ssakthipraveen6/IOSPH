@@ -15,7 +15,30 @@ interface JenkinsOpsData {
   queue?: Array<Record<string, unknown>>;
   offline_agents?: Array<Record<string, unknown>>;
   jump_servers?: Array<Record<string, unknown>>;
+  agent_map?: {
+    rows: Array<Record<string, unknown>>;
+    by_controller: Array<Record<string, unknown>>;
+    total: number;
+    state: string;
+  };
 }
+
+const AGENT_STATE_LABEL: Record<string, string> = {
+  mismatch: "On two controllers / script points elsewhere",
+  unassigned: "No controller found",
+  configured_not_connected: "In agent script, not connected",
+  offline: "Offline",
+  idle: "Idle",
+  busy: "Busy",
+  online: "Online",
+};
+
+const AGENT_SOURCE_LABEL: Record<string, string> = {
+  api: "Controller API",
+  agent_file: "Agent script (probe)",
+  mismatch: "API and script differ",
+  unassigned: "—",
+};
 
 export function JenkinsOps() {
   const ops = useApi<JenkinsOpsData>("/api/apps/jenkins/ops");
@@ -69,6 +92,43 @@ export function JenkinsOps() {
             ]}
           />
         )}
+      </Tile>
+      <Tile
+        title={`Build agents by controller (${data?.agent_map?.total ?? 0} hosts)`}
+        state={ops}
+        minHeight={100}
+      >
+        {(d) =>
+          !d.agent_map || d.agent_map.total === 0 ? (
+            <div style={{ fontSize: 13, color: "var(--muted)" }}>
+              No agent map yet. It fills after the node-group job reads every controller (about 5 minutes after start); add
+              agent script paths to probe.json (jenkins_agent_files) to also see agents that are configured but not connected.
+            </div>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              <DataTable
+                rows={d.agent_map.by_controller}
+                columns={[
+                  { key: "controller", label: "Controller" },
+                  { key: "oc", label: "Operations Center" },
+                  { key: "tier", label: "Tier" },
+                  { key: "hosts", label: "Hosts" },
+                  { key: "problems", label: "Needs attention" },
+                ]}
+              />
+              <DataTable
+                rows={d.agent_map.rows}
+                columns={[
+                  { key: "agent_host", label: "Agent host" },
+                  { key: "controller", label: "Controller", render: (r) => String(r.controller || "—") },
+                  { key: "oc", label: "OC", render: (r) => String(r.oc || "—") },
+                  { key: "source", label: "Found by", render: (r) => AGENT_SOURCE_LABEL[String(r.source)] ?? String(r.source) },
+                  { key: "state", label: "State", render: (r) => AGENT_STATE_LABEL[String(r.state)] ?? String(r.state) },
+                ]}
+              />
+            </div>
+          )
+        }
       </Tile>
       <Tile title="Top 20 Queue Items" state={ops} minHeight={100}>
         {(d) => (

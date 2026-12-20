@@ -27,14 +27,30 @@ SPOF_MIN_APPS = 3
 _SEVERITY_ORDER = {"high": 0, "medium": 1, "low": 2}
 
 
+def _configured_at_risk_days() -> int:
+    try:
+        from sentinel.config import Settings
+
+        return int(Settings().at_risk_days)
+    except Exception:
+        return 14
+
+
 def _apps_for_host(dep_map: DependencyMap, host: str) -> list[str]:
     node = host_node(host)
     return sorted(dep_map.apps_using(node, through_apps=False)) if node in dep_map.nodes else []
 
 
-def runway_risks(items: Iterable[dict], dep_map: DependencyMap, now: datetime) -> list[dict]:
+def runway_risks(
+    items: Iterable[dict],
+    dep_map: DependencyMap,
+    now: datetime,
+    *,
+    at_risk_days: int | None = None,
+) -> list[dict]:
     out = []
-    limit = now + timedelta(days=WATCH_DAYS)
+    window_days = at_risk_days if at_risk_days is not None else _configured_at_risk_days()
+    limit = now + timedelta(days=window_days)
     for it in items:
         at = it.get("hits_limit_at")
         if not at:
@@ -60,11 +76,19 @@ def runway_risks(items: Iterable[dict], dep_map: DependencyMap, now: datetime) -
     return out
 
 
-def expiry_risks(licences: Iterable[dict], certificates: Iterable[dict], dep_map: DependencyMap) -> list[dict]:
+def expiry_risks(
+    licences: Iterable[dict],
+    certificates: Iterable[dict],
+    dep_map: DependencyMap,
+    credentials: Iterable[dict] = (),
+    *,
+    at_risk_days: int | None = None,
+) -> list[dict]:
     out = []
+    window_days = at_risk_days if at_risk_days is not None else _configured_at_risk_days()
     for lic in licences:
         days = lic.get("days_left")
-        if days is None or days > EXPIRY_DAYS:
+        if days is None or days > window_days:
             continue
         out.append({
             "kind": "expiry",
@@ -77,17 +101,36 @@ def expiry_risks(licences: Iterable[dict], certificates: Iterable[dict], dep_map
         })
     for cert in certificates:
         days = cert.get("days_left")
-        if days is None or days > EXPIRY_DAYS:
+        if days is None or days > window_days:
             continue
-        apps = {cert["app"]} if cert.get("app") else set()
+        apps = set(cert.get("apps") or []) | ({cert["app"]} if cert.get("app") else set())
         if cert.get("host"):
             apps |= set(_apps_for_host(dep_map, cert["host"]))
+        where = cert.get("host") or (cert.get("locations") or [""])[0] or cert.get("subject") or "unknown location"
         out.append({
             "kind": "expiry",
             "severity": "high" if days <= 3 else "medium",
-            "item": cert.get("host") or "certificate",
-            "title": f"Certificate on {cert.get('host') or 'unknown host'} ends in {int(days)} days",
+            "item": where,
+            "title": f"Certificate on {where} ends in {int(days)} days",
             "detail": "certificate",
+            "due_at": None,
+            "apps": sorted(apps),
+        })
+    for cred in credentials:
+        # Certificates are already on the certificates list; keys and passwords only show here.
+        if cred.get("kind") == "certificate":
+            continue
+        days = cred.get("days_left")
+        if days is None or days > window_days:
+            continue
+        apps = {cred["app"]} if cred.get("app") else set()
+        apps |= set(cred.get("used_by") or [])
+        out.append({
+            "kind": "expiry",
+            "severity": "high" if days <= 3 else "medium",
+            "item": f"{cred.get('app')} {cred.get('credential')}",
+            "title": f"{cred.get('kind') or 'Credential'} {cred.get('credential')} of {cred.get('app')} ends in {int(days)} days",
+            "detail": "credential",
             "due_at": None,
             "apps": sorted(apps),
         })

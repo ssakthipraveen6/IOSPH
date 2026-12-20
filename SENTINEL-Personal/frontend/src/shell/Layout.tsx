@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
-import { initialEnv, setEnv as setApiEnv } from "../api/client";
+import { Link, useLocation } from "react-router-dom";
+import { apiFetch, initialEnv, setEnv as setApiEnv } from "../api/client";
 import { queryClient } from "../api/queryClient";
 import type { User } from "../auth/useSession";
 import { EnvContext } from "./EnvContext";
@@ -10,6 +10,7 @@ import { preloadAllChunks } from "./prefetch";
 import { Sidebar } from "./Sidebar";
 import { useBootstrap } from "./useBootstrap";
 import { useReadiness } from "../shared/readiness";
+import { setTimeZone } from "../shared/time";
 
 function envBorderColor(env: string): string {
   if (env === "prod") return "var(--crit)";
@@ -51,7 +52,11 @@ export function Layout({ user, onSignOut, children }: LayoutProps) {
     readStorage("sentinel.theme", "light") === "dark" ? "dark" : "light"
   );
   const [env, setEnv] = useState(() => initialEnv(user.environments));
+  const location = useLocation();
   const boot = useBootstrap();
+  // Every time on screen uses the install's zone (SENTINEL_UI_TIME_ZONE). Set before the
+  // children render, so the first paint already shows it.
+  setTimeZone(boot.data?.time_zone);
   // Loaded once for the whole shell: empty tiles and the menu read it from the cache.
   useReadiness(!boot.loading);
   const liveUser = boot.data?.environments
@@ -76,6 +81,17 @@ export function Layout({ user, onSignOut, children }: LayoutProps) {
     if (typeof import.meta !== "undefined" && (import.meta as { env?: { MODE?: string } }).env?.MODE === "test") return;
     preloadAllChunks(queryClient);
   }, []);
+
+  useEffect(() => {
+    if (typeof import.meta !== "undefined" && (import.meta as { env?: { MODE?: string } }).env?.MODE === "test") return;
+    if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+    const rawSeg = location.pathname.split("/").filter(Boolean)[0] ?? "home";
+    void apiFetch("/api/audit/view", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ view_id: rawSeg, env }),
+    }).catch(() => {});
+  }, [location.pathname, env]);
 
   function toggleCollapsed() {
     setCollapsed((prev) => {

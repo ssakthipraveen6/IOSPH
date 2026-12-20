@@ -59,3 +59,9 @@ flowchart TB
 
     SHELL -->|"HTTPS + CSRF + Query Cache"| API
     VIEWS --- SHELL
+
+    %% <!-- claude-docs-sync-1220 -->
+    %% 20 Dec: health states no_data/stale/unreachable (all count as down), CyberArk PVWA+CCP expiry job,
+    %% fix-action verify job, API rate limits + cache clearing, ClickHouse log additions (optional), self-SLOs.
+    S20W["Worker 20 Dec jobs: credential_expiry, verify_fix_runs, series budget"] --> S20C["CyberArk PVWA / CCP (read-only)"]
+    S20W --> S20L["ClickHouse otel_logs + optional otel_logs_volume_1m"]

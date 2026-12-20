@@ -6,6 +6,8 @@ import { StatTile } from "../../shared/StatTile";
 import { StatusPill, type HealthStatus } from "../../shared/StatusPill";
 import { useApi } from "../../shared/useApi";
 import { ViewFrame } from "../../shared/ViewFrame";
+import { formatTime } from "../../shared/time";
+import { Skeleton } from "../../shared/Skeleton";
 
 export interface OpenIssue extends Record<string, unknown> {
   id: string;
@@ -144,7 +146,7 @@ export function IssuesView() {
         <div role="alert" data-testid="issue-sync-errors" style={{ fontSize: 13, color: "var(--crit)" }}>
           {failed.map((f) => (
             <div key={`${f.app}:${f.source}`}>
-              {f.app}: {SOURCE_LABEL[f.source as "jira" | "github"] ?? f.source} not read since {new Date(f.at).toLocaleString()} ({f.error}).
+              {f.app}: {SOURCE_LABEL[f.source as "jira" | "github"] ?? f.source} not read since {formatTime(f.at, "short")} ({f.error}).
               The list shows what the last good read found.
             </div>
           ))}
@@ -214,7 +216,7 @@ export function IssuesView() {
 export function AppIssues({ appId }: { appId: string }) {
   const { data, error, loading } = useApi<IssuesData>(`/api/issues?app=${encodeURIComponent(appId)}`);
   if (error) return <EmptyState message={error} />;
-  if (loading && !data) return <EmptyState message="Loading open issues…" />;
+  if (loading && !data) return <div aria-busy="true" aria-label="Loading"><Skeleton width="100%" height={60} radius={8} /></div>;
   const items = data?.items ?? [];
   if (items.length === 0) {
     return <EmptyState message="No open issues. Add an issues: block (Jira project or GitHub repos) to this app's YAML to list them here." />;

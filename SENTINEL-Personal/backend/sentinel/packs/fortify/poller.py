@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import httpx
 
@@ -22,6 +22,16 @@ from sentinel.packs.base import (
     safe_poll,
 )
 from sentinel.stores.metrics import Sample
+
+
+def _parse_iso(ts: object) -> datetime | None:
+    if not isinstance(ts, str) or not ts.strip():
+        return None
+    try:
+        dt = datetime.fromisoformat(ts.strip().replace("Z", "+00:00"))
+        return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
 
 
 class FortifyPack:
@@ -55,9 +65,51 @@ class FortifyPack:
 
         def _do() -> list[Sample]:
             now = datetime.now(timezone.utc)
+            cutoff_1h = now - timedelta(hours=1)
             resp = http.get(f"{base}/ssc/api/v1/cloud/system/health", headers=headers, auth=auth)
             resp.raise_for_status()
-            return [Sample({"sentinel_app": app.app}, 1.0, now, "pack_up")]
+            out = [Sample({"sentinel_app": app.app}, 1.0, now, "pack_up")]
+            try:
+                wr = http.get(f"{base}/ssc/api/v1/cloud/workers", headers=headers, auth=auth)
+                if wr.status_code == 200:
+                    for w in wr.json().get("data") or []:
+                        sname = str(w.get("name") or w.get("uuid") or "sensor")
+                        up = 1.0 if str(w.get("state", "")).upper() in ("ACTIVE", "ONLINE", "IDLE", "BUSY") else 0.0
+                        out.append(Sample({"sentinel_app": app.app, "sensor": sname}, up, now, "fortify_sensor_up"))
+                        seen = _parse_iso(w.get("lastSeen") or w.get("last_seen"))
+                        if seen:
+                            out.append(
+                                Sample(
+                                    {"sentinel_app": app.app, "sensor": sname},
+                                    max(0.0, (now - seen).total_seconds()),
+                                    now,
+                                    "fortify_sensor_last_seen_seconds",
+                                )
+                            )
+            except (httpx.HTTPError, ValueError):
+                pass
+            try:
+                jr = http.get(f"{base}/ssc/api/v1/cloud/jobs", headers=headers, auth=auth)
+                if jr.status_code == 200:
+                    queued = running = failed_1h = 0
+                    for j in jr.json().get("data") or []:
+                        st = str(j.get("state") or j.get("status") or "").upper()
+                        if st in ("PENDING", "QUEUED"):
+                            queued += 1
+                        elif st == "RUNNING":
+                            running += 1
+                        elif st in ("FAILED", "ERROR"):
+                            fin = _parse_iso(j.get("finishedAt") or j.get("completedAt"))
+                            if fin is None or fin >= cutoff_1h:
+                                failed_1h += 1
+                    out.extend([
+                        Sample({"sentinel_app": app.app, "state": "queued"}, float(queued), now, "fortify_scan_jobs"),
+                        Sample({"sentinel_app": app.app, "state": "running"}, float(running), now, "fortify_scan_jobs"),
+                        Sample({"sentinel_app": app.app, "state": "failed_1h"}, float(failed_1h), now, "fortify_scan_jobs"),
+                    ])
+            except (httpx.HTTPError, ValueError):
+                pass
+            return out
 
         return safe_poll(app, base, _do, breakers=breakers)
 
@@ -65,7 +117,17 @@ class FortifyPack:
         return load_rules_yaml(Path(__file__).parent / "rules.yaml")
 
     def version(self, app: AppFile, http: httpx.Client, get_secret: Callable[[str], str]) -> dict[str, str] | None:
-        return None
+        base, headers, auth = resolve_url_and_auth(app, get_secret)
+        if not base:
+            return None
+        try:
+            resp = http.get(f"{base}/ssc/api/v1/cloud/system/version", headers=headers, auth=auth)
+            if resp.status_code != 200:
+                return None
+            ver = resp.json().get("version")
+            return {"fortify": str(ver)} if ver else None
+        except (httpx.HTTPError, ValueError):
+            return None
 
     def licence(self, app: AppFile, http: httpx.Client, get_secret: Callable[[str], str]) -> LicenceInfo | None:
         return None

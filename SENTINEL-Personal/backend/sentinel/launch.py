@@ -103,6 +103,7 @@ def run_victoriametrics(settings, popen=subprocess.Popen) -> int:
         f"-storageDataPath={settings.victoria_data_dir}",
         f"-httpListenAddr={settings.victoria_listen}",
         f"-retentionPeriod={settings.victoria_retention}",
+        "-dedup.minScrapeInterval=15s",
     ]
     if settings.tls_certfile and settings.tls_keyfile:
         args += ["-tls", f"-tlsCertFile={settings.tls_certfile}", f"-tlsKeyFile={settings.tls_keyfile}"]

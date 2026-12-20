@@ -4,6 +4,7 @@ import re
 import time
 import httpx
 
+from sentinel.collect.pollers.breaker import retry_delay_with_jitter
 from sentinel.itsm.models import Change, Incident, IncidentDraft, RequestItem, parse_snow_dt
 
 _SYS_ID_RE = re.compile(r"^[0-9a-f]{32}$", re.IGNORECASE)
@@ -27,6 +28,14 @@ def _ci_clause(ci_values: list[str]) -> str:
     return "^NQ".join(parts)
 
 
+def _ref_value(val: object) -> str:
+    """A reference field as its sys_id: plain text with sysparm_exclude_reference_link,
+    or ``{"value": ...}`` when a mock or older instance sends the long form."""
+    if isinstance(val, dict):
+        return str(val.get("value") or "")
+    return str(val or "")
+
+
 class ItsmUnavailable(RuntimeError):
     """Raised when ServiceNow fails after retries."""
 
@@ -45,14 +54,20 @@ class ServiceNow:
         self.base_url = base_url.rstrip("/")
         from sentinel.net import make_client
 
+        self._owns_http = http is None
         self._http = http or make_client(auth=(user, password), timeout=15.0)
         self._sleep = sleep_fn or time.sleep
         self._ci_cache: dict[str, tuple[str, float]] = {}
 
+    def close(self) -> None:
+        """Close the HTTP client this object opened (one passed in is left to its owner)."""
+        if self._owns_http:
+            self._http.close()
+
     def _request(self, method: str, path: str, **kwargs) -> dict:
-        backoffs = (2, 4, 8)
+        retries = 3  # waits about 2, 4 and 8 s (plus or minus 20 %) between tries
         last_err: Exception | None = None
-        for attempt in range(len(backoffs) + 1):
+        for attempt in range(retries + 1):
             try:
                 resp = self._http.request(method, f"{self.base_url}{path}", **kwargs)
                 if resp.status_code == 429 or resp.status_code >= 500:
@@ -62,8 +77,8 @@ class ServiceNow:
                     return resp.json() if resp.content else {}
             except httpx.HTTPError as exc:
                 last_err = exc
-            if attempt < len(backoffs):
-                self._sleep(backoffs[attempt])
+            if attempt < retries:
+                self._sleep(retry_delay_with_jitter(attempt, base_s=2.0, max_s=8.0))
         raise ItsmUnavailable(str(last_err))
 
     def _paged(self, table: str, query: str, fields: str | None = None) -> list[dict]:
@@ -145,7 +160,10 @@ class ServiceNow:
         else:
             q = window
         requested = set(ci_ids)
-        fields = "number,sys_id,state,cmdb_ci,cmdb_ci.name,short_description,opened_at"
+        fields = (
+            "number,sys_id,state,cmdb_ci,cmdb_ci.name,short_description,opened_at,"
+            "priority,resolved_at,parent_incident,assignment_group"
+        )
         return [
             Incident(
                 number=r["number"],
@@ -154,6 +172,10 @@ class ServiceNow:
                 ci=_row_ci(r, requested),
                 short_description=str(r.get("short_description", "")),
                 opened_at=parse_snow_dt(r.get("opened_at")),
+                priority=str(r.get("priority") or ""),
+                resolved_at=parse_snow_dt(r.get("resolved_at")),
+                parent_sys_id=_ref_value(r.get("parent_incident")),
+                assignment_group=_ref_value(r.get("assignment_group")),
             )
             for r in self._paged("incident", q, fields=fields)
         ]

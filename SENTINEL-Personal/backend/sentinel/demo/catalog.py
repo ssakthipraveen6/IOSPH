@@ -242,6 +242,10 @@ def _nas_samples(metric: str) -> Generator:
     return gen
 
 
+# Days left of the demo URL certificates (picked per component, stable across runs).
+_DEMO_CERT_DAYS = (6, 21, 48, 75, 120, 190, 260, 340)
+
+
 def _url_samples(metric: str) -> Generator:
     def gen(ctx: dict, t: datetime) -> list[Sample]:
         out: list[Sample] = []
@@ -258,6 +262,15 @@ def _url_samples(metric: str) -> Generator:
                 out.append(_sample(metric, val, t, sentinel_component=cid, sentinel_app=app_id))
             elif metric == "url_up_reason" and is_timeout:
                 out.append(_sample(metric, 1.0, t, sentinel_component=cid, sentinel_app=app_id, reason="timeout"))
+            elif metric == "url_cert_days_left" and comp.hosts and str(comp.hosts[0]).startswith("https://"):
+                # Same labels as the real URL check (url, subject, fingerprint); spread of days so
+                # Certificates & licences shows expired-soon, warning and healthy rows.
+                url = str(comp.hosts[0])
+                host = url.split("://", 1)[1].split("/", 1)[0].split(":", 1)[0]
+                days = float(_DEMO_CERT_DAYS[zlib.crc32(cid.encode("utf-8")) % len(_DEMO_CERT_DAYS)])
+                fp = f"{zlib.crc32(url.encode('utf-8')):08x}" * 5
+                out.append(_sample(metric, days, t, sentinel_component=cid, sentinel_app=app_id, url=url,
+                                   subject=host, fingerprint=fp, sig_alg="sha256WithRSAEncryption"))
         return out
 
     return gen
@@ -331,6 +344,176 @@ def _group_members(ctx: dict, t: datetime) -> list[Sample]:
     return out
 
 
+def _jenkins_agent_map(ctx: dict, t: datetime) -> list[Sample]:
+    """Build agents -> controller/OC (jenkins_agent_assignment, jenkins_agents_by_controller) through
+    the real join (packs/jenkins/agents.agent_map_samples), with one of each problem state: a host
+    seen on two controllers, one only in agent.bat (configured, not connected), one with no
+    controller at all, and two offline."""
+    from sentinel.packs.jenkins.agents import AgentScan, agent_map_samples
+
+    out: list[Sample] = []
+    for app_id, app in ctx["apps"].items():
+        if not app.enabled or getattr(app, "pack", None) != "jenkins":
+            continue
+        ctls = [c.id for c in app.components if c.role == "controller"]
+        if not ctls:
+            continue
+        names = {c: f"{app_id}-{'aps' if i % 2 == 0 else 'dev'}-{c}" for i, c in enumerate(ctls)}
+        ocs = {c: f"{app_id}-oc-{1 + i % 2}" for i, c in enumerate(ctls)}
+        for grp in app.node_groups:
+            if grp.role != "build_agent" or not grp.hosts:
+                continue
+            hosts = list(grp.hosts)
+            agents: list[dict[str, str]] = []
+            files: list[dict[str, str]] = []
+            urls: dict[str, tuple[str, str]] = {}
+            for i, h in enumerate(hosts):
+                c = ctls[i % len(ctls)]
+                url = f"https://{names[c]}.invalid"
+                urls[url] = (names[c], ocs[c])
+                tier = "aps" if "-aps-" in names[c] else "dev"
+                if i == len(hosts) - 1:
+                    continue                                            # unassigned
+                if i == len(hosts) - 2:
+                    files.append({"host": h, "controller_url": url})    # configured, not connected
+                    continue
+                state = "offline" if i in (3, 7) else ("busy" if i % 3 else "idle")
+                agents.append({"agent": h, "controller": names[c], "oc": ocs[c], "tier": tier, "state": state})
+                if i == 0 and len(ctls) > 1:                            # same host on a second controller
+                    c2 = ctls[1]
+                    agents.append({"agent": h, "controller": names[c2], "oc": ocs[c2], "tier": "dev", "state": "idle"})
+            scan = AgentScan(agents=agents, controller_urls=urls)
+            for smp in agent_map_samples(app_id, grp.id, hosts, scan, files, t):
+                out.append(_sample(smp.name, smp.value, t, **smp.labels))
+    return out
+
+
+def _probe_agent_files(ctx: dict, t: datetime) -> list[Sample]:
+    """Probe check of agent.bat / agent script: controller URL and agent name, never the -secret."""
+    out: list[Sample] = []
+    for app_id, app in ctx["apps"].items():
+        if not app.enabled or getattr(app, "pack", None) != "jenkins":
+            continue
+        ctls = [c.id for c in app.components if c.role == "controller"]
+        for grp in app.node_groups:
+            if grp.role != "build_agent" or not grp.hosts or not ctls:
+                continue
+            h = grp.hosts[-2] if len(grp.hosts) > 1 else grp.hosts[0]
+            c = ctls[(len(grp.hosts) - 2) % len(ctls)] if len(grp.hosts) > 1 else ctls[0]
+            i = ctls.index(c)
+            name = f"{app_id}-{'aps' if i % 2 == 0 else 'dev'}-{c}"
+            out.append(_sample("sentinel_probe_jenkins_agent_file_ok", 1.0, t, sentinel_app=app_id, host_name=h,
+                               controller_url=f"https://{name}.invalid", agent=h))
+    return out
+
+
+def _apps_with_pack(ctx: dict, pack: str):
+    return [(a, app) for a, app in ctx["apps"].items() if app.enabled and getattr(app, "pack", None) == pack]
+
+
+def _jenkins_fleet(ctx: dict, t: datetime) -> list[Sample]:
+    """5 Operations Centers with 10 controllers: one controller offline, one label starving."""
+    out: list[Sample] = []
+    for app_id, _app in _apps_with_pack(ctx, "jenkins"):
+        for n in range(1, 11):
+            oc = f"{app_id}-oc-{1 + (n - 1) // 2}"
+            tier = "aps" if n % 2 else "dev"
+            ctl = f"{app_id}-{tier}-ctl-{n:02d}"
+            down = n == 7
+            out.append(_sample("jenkins_controller_up", 0.0 if down else 1.0, t, sentinel_app=app_id, oc=oc,
+                               controller=ctl, tier=tier, state="offline" if down else "online"))
+        for i in range(1, 6):
+            oc = f"{app_id}-oc-{i}"
+            r = _rng("jenkins_executors_busy_pct", oc, t)
+            out.append(_sample("jenkins_executors_busy_pct", 94.0 if i == 3 else _diurnal(t, 55.0, 15.0, 5.0, r), t,
+                               sentinel_app=app_id, oc=oc))
+            out.append(_sample("jenkins_blocked_items", 2.0 if i != 3 else 6.0, t, sentinel_app=app_id, oc=oc))
+        for lbl, cnt in (("windows-vs2022", 14.0), ("linux-docker", 3.0), ("mac-xcode", 0.0)):
+            out.append(_sample("jenkins_queue_by_label", cnt, t, sentinel_app=app_id, oc=f"{app_id}-oc-1", label=lbl))
+    return out
+
+
+def _nexusiq_nodes(ctx: dict, t: datetime) -> list[Sample]:
+    """Active/passive: node-1 serving (pool enabled), node-2 standby and down."""
+    out: list[Sample] = []
+    for app_id, _app in _apps_with_pack(ctx, "nexusiq"):
+        for node, role, member, up, enabled in (("node-1", "primary", "demo-iq-01", 1.0, 1.0),
+                                               ("node-2", "secondary", "demo-iq-02", 0.0, 0.0)):
+            lb = {"sentinel_app": app_id, "node": node, "role": role, "member": member}
+            out.append(_sample("nexusiq_node_up", up, t, **lb))
+            out.append(_sample("avi_pool_member_enabled", enabled, t, sentinel_app=app_id,
+                               sentinel_component=f"{app_id}/vip", vs=f"{app_id}-vs", member=member))
+            if up:
+                for check in ("database", "deadlocks", "work-directory"):
+                    out.append(_sample("nexusiq_healthcheck_ok", 1.0, t, check=check, **lb))
+    return out
+
+
+def _bitbucket_mirrors(ctx: dict, t: datetime) -> list[Sample]:
+    """APAC mirror lagging (not heard from for 25 min, not synchronized); AMER fine."""
+    out: list[Sample] = []
+    for app_id, _app in _apps_with_pack(ctx, "bitbucket"):
+        for mirror, ok, seen in (("mirror-apac", 0.0, 1500.0), ("mirror-amer", 1.0, 20.0)):
+            out.append(_sample("bitbucket_mirror_state", ok, t, sentinel_app=app_id, mirror=mirror,
+                               state="SYNCHRONIZED" if ok else "OUT_OF_SYNC"))
+            out.append(_sample("bitbucket_mirror_last_seen_seconds", seen, t, sentinel_app=app_id, mirror=mirror))
+    return out
+
+
+def _artifactory_s3(ctx: dict, t: datetime) -> list[Sample]:
+    """Binary store bucket reachable but slow (over the 2 s warning)."""
+    out: list[Sample] = []
+    for app_id, _app in _apps_with_pack(ctx, "artifactory"):
+        lb = {"sentinel_app": app_id, "bucket": f"{app_id}-filestore", "region": "eu-west-1"}
+        r = _rng("s3_request_ms", app_id, t)
+        out.append(_sample("s3_bucket_reachable", 1.0, t, **lb))
+        out.append(_sample("s3_list_ok", 1.0, t, **lb))
+        out.append(_sample("s3_request_ms", round(2600.0 + r.uniform(-150, 150), 1), t, **lb))
+    return out
+
+
+def _fortify_sensors(ctx: dict, t: datetime) -> list[Sample]:
+    """6 ScanCentral sensors, 2 stale (down); scan jobs queued and running."""
+    out: list[Sample] = []
+    for app_id, _app in _apps_with_pack(ctx, "fortify"):
+        for i in range(1, 7):
+            out.append(_sample("fortify_sensor_up", 0.0 if i in (4, 6) else 1.0, t, sentinel_app=app_id,
+                               sensor=f"{app_id}-sensor-{i:02d}"))
+        out.append(_sample("fortify_scan_jobs", 9.0, t, sentinel_app=app_id, state="queued"))
+        out.append(_sample("fortify_scan_jobs", 4.0, t, sentinel_app=app_id, state="running"))
+    return out
+
+
+def _credentials(ctx: dict, t: datetime) -> list[Sample]:
+    """Credentials table: one CyberArk certificate at 9 days, one rotation failure, one unknown expiry."""
+    out: list[Sample] = []
+    rows = (
+        ("demo-jenkins", "web-cert", "certificate", "cyberark_file", 9.0, None),
+        ("demo-jenkins", "web-key", "private_key", "cyberark", 9.0, None),
+        ("demo-artifactory", "svc-account", "password", "cyberark", 41.0, False),
+        ("demo-bitbucket", "web-cert", "certificate", "tls", 120.0, None),
+        ("demo-sonarqube", "db-password", "password", "cyberark", None, True),
+    )
+    for app_id, cred, kind, source, days, rotation_ok in rows:
+        if app_id not in ctx["apps"]:
+            continue
+        base = {"sentinel_app": app_id, "credential": cred, "kind": kind, "safe": "DEMO-SAFE",
+                "source": source, "owner_group": "devops-platform"}
+        if kind == "private_key":
+            base["paired_with"] = "web-cert"
+        if days is None:
+            out.append(_sample("sentinel_credential_expiry_unknown", 1.0, t, **base))
+        else:
+            out.append(_sample("sentinel_credential_days_left", days, t, **base))
+        if rotation_ok is not None:
+            out.append(_sample("sentinel_credential_rotation_ok", 1.0 if rotation_ok else 0.0, t, **base))
+    return out
+
+
+def _from(gen: Generator, name: str) -> Generator:
+    return lambda ctx, t: [x for x in gen(ctx, t) if x.name == name]
+
+
 CATALOG: dict[str, Generator] = {
     "up": _host_up,
     "system_cpu_utilization_ratio": _cpu_util,
@@ -358,6 +541,9 @@ CATALOG: dict[str, Generator] = {
     ],
     "sentinel_probe_nas_ms": _nas_samples("sentinel_probe_nas_ms"),
     "avi_vs_up": _avi_samples("avi_vs_up"),
+    "jenkins_agent_assignment": lambda ctx, t: [x for x in _jenkins_agent_map(ctx, t) if x.name == "jenkins_agent_assignment"],
+    "jenkins_agents_by_controller": lambda ctx, t: [x for x in _jenkins_agent_map(ctx, t) if x.name == "jenkins_agents_by_controller"],
+    "sentinel_probe_jenkins_agent_file_ok": _probe_agent_files,
     "avi_pool_members_up": _avi_samples("avi_pool_members_up"),
     "avi_pool_member_up": _avi_samples("avi_pool_member_up"),
     "avi_pool_members_total": _avi_samples("avi_pool_members_total"),
@@ -370,6 +556,7 @@ CATALOG: dict[str, Generator] = {
     "url_response_ms": _url_samples("url_response_ms"),
     "url_duration_ms": _url_samples("url_duration_ms"),
     "url_up_reason": _url_samples("url_up_reason"),
+    "url_cert_days_left": _url_samples("url_cert_days_left"),
     "kube_node_status_condition": _k8s_samples("kube_node_status_condition"),
     "kube_pod_status_phase": _k8s_samples("kube_pod_status_phase"),
     "k8s_volume_used_ratio": _k8s_samples("k8s_volume_used_ratio"),
@@ -385,6 +572,15 @@ CATALOG: dict[str, Generator] = {
     "sentinel_job_failures_total": _job_samples("sentinel_job_failures_total"),
     "sentinel_job_duration_seconds": _job_samples("sentinel_job_duration_seconds"),
     "sentinel_job_overruns_total": _job_samples("sentinel_job_overruns_total"),
+    # Directory checks of the demo LDAP/SSO items (collect/pollers/directory.py in real installs).
+    "sentinel_ldap_up": lambda ctx, t: [
+        _sample("sentinel_ldap_up", 1.0, t, shared_id=sid, state="ok")
+        for sid, item in sorted(ctx["shared"].items()) if item.kind == "ldap"
+    ],
+    "sentinel_sso_up": lambda ctx, t: [
+        _sample("sentinel_sso_up", 1.0, t, shared_id=sid)
+        for sid, item in sorted(ctx["shared"].items()) if item.kind == "sso"
+    ],
     "poller_breaker_open": lambda ctx, t: [_sample("poller_breaker_open", 0.0, t, kind="avi", target="demo-avi-emea")],
     "backup_ok": lambda ctx, t: [_sample("backup_ok", 1.0, t, target="demo-pg-core")],
     "sentinel_component_status": _component_status,
@@ -395,11 +591,12 @@ CATALOG: dict[str, Generator] = {
         for i, (h, a, cid) in enumerate(ctx["hosts"][:5]) if cid not in STORY["no_data_components"]
     ],
     # Pack & generic signals
+    "pack_up": _simple_app("pack_up", None, 1.0, 0.0, 0.0),
     "http_requests_total": _simple_app("http_requests_total", None, 120.0, 30.0, 10.0),
     "jvm_memory_used_bytes": _simple_app("jvm_memory_used_bytes", None, 1.2e9, 2e8, 5e7),
     "jvm_memory_max_bytes": _simple_app("jvm_memory_max_bytes", None, 2.0e9, 0.0, 0.0),
     "jenkins_queue_length": _simple_app("jenkins_queue_length", "jenkins", 6.0, 3.0, 2.0),
-    "jenkins_queue_oldest_wait_seconds": _simple_app("jenkins_queue_oldest_wait_seconds", "jenkins", 45.0, 20.0, 5.0),
+    "jenkins_queue_oldest_seconds": _simple_app("jenkins_queue_oldest_seconds", "jenkins", 45.0, 20.0, 5.0),
     "jenkins_busy_executors": _simple_app("jenkins_busy_executors", "jenkins", 18.0, 6.0, 2.0),
     "jenkins_build_failure_rate": _simple_app("jenkins_build_failure_rate", "jenkins", 4.5, 2.0, 1.0),
     "bitbucket_active_users": _simple_app("bitbucket_active_users", "bitbucket", 85.0, 25.0, 5.0),
@@ -410,7 +607,7 @@ CATALOG: dict[str, Generator] = {
     "artifactory_storage_used_pct": _simple_app("artifactory_storage_used_pct", "artifactory", 76.0, 2.0, 0.5),
     "artifactory_download_duration_ms": _simple_app("artifactory_download_duration_ms", "artifactory", 95.0, 20.0, 8.0),
     "artifactory_http_5xx_rate": _simple_app("artifactory_http_5xx_rate", "artifactory", 0.2, 0.1, 0.05),
-    "artifactory_replication_lag_seconds": _simple_app("artifactory_replication_lag_seconds", "artifactory", 12.0, 5.0, 2.0),
+    "artifactory_replication_lag_seconds": _simple_app("artifactory_replication_lag_seconds", "artifactory", 2700.0, 60.0, 20.0),  # 45 min behind
     "teamcity_build_queue": _simple_app("teamcity_build_queue", "teamcity", 4.0, 2.0, 1.0),
     "teamcity_build_failure_rate": _simple_app("teamcity_build_failure_rate", "teamcity", 3.0, 1.5, 0.5),
     "fortify_scan_queue_length": _simple_app("fortify_scan_queue_length", "fortify", 3.0, 1.5, 0.5),
@@ -423,6 +620,24 @@ CATALOG: dict[str, Generator] = {
     "github_replication_ok": _simple_app("github_replication_ok", "github", 1.0, 0.0, 0.0),
     "nexusiq_eval_duration_ms": _simple_app("nexusiq_eval_duration_ms", "nexusiq", 420.0, 80.0, 25.0),
     "nexusiq_eval_errors_total": _simple_app("nexusiq_eval_errors_total", "nexusiq", 1.0, 0.5, 0.2),
+    "jenkins_controller_up": _from(_jenkins_fleet, "jenkins_controller_up"),
+    "jenkins_executors_busy_pct": _from(_jenkins_fleet, "jenkins_executors_busy_pct"),
+    "jenkins_blocked_items": _from(_jenkins_fleet, "jenkins_blocked_items"),
+    "jenkins_queue_by_label": _from(_jenkins_fleet, "jenkins_queue_by_label"),
+    "nexusiq_node_up": _from(_nexusiq_nodes, "nexusiq_node_up"),
+    "nexusiq_healthcheck_ok": _from(_nexusiq_nodes, "nexusiq_healthcheck_ok"),
+    "avi_pool_member_enabled": _from(_nexusiq_nodes, "avi_pool_member_enabled"),
+    "bitbucket_mirror_state": _from(_bitbucket_mirrors, "bitbucket_mirror_state"),
+    "bitbucket_mirror_last_seen_seconds": _from(_bitbucket_mirrors, "bitbucket_mirror_last_seen_seconds"),
+    "s3_bucket_reachable": _from(_artifactory_s3, "s3_bucket_reachable"),
+    "s3_list_ok": _from(_artifactory_s3, "s3_list_ok"),
+    "s3_request_ms": _from(_artifactory_s3, "s3_request_ms"),
+    "fortify_sensor_up": _from(_fortify_sensors, "fortify_sensor_up"),
+    "fortify_scan_jobs": _from(_fortify_sensors, "fortify_scan_jobs"),
+    "sonarqube_ce_queue": _simple_app("sonarqube_ce_queue", "sonarqube", 12.0, 6.0, 3.0),
+    "sentinel_credential_days_left": _from(_credentials, "sentinel_credential_days_left"),
+    "sentinel_credential_expiry_unknown": _from(_credentials, "sentinel_credential_expiry_unknown"),
+    "sentinel_credential_rotation_ok": _from(_credentials, "sentinel_credential_rotation_ok"),
 }
 
 

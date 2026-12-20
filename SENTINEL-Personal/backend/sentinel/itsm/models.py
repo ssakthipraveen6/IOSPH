@@ -28,6 +28,20 @@ class Incident:
     ci: str = ""
     short_description: str = ""
     opened_at: datetime | None = None
+    # ServiceNow priority as text ("1 - Critical"); see priority_label().
+    priority: str = ""
+    resolved_at: datetime | None = None
+    # sys_id of the parent incident (SENTINEL links the owner team's INC to ours this way).
+    parent_sys_id: str = ""
+    assignment_group: str = ""
+
+
+def priority_label(value: str | int | None) -> str:
+    """ServiceNow priority ("1 - Critical", "1", 1) as "P1".."P5"; "" when unknown."""
+    text = str(value or "").strip()
+    if text[:1].isdigit() and text[0] in "12345":
+        return f"P{text[0]}"
+    return ""
 
 
 @dataclass

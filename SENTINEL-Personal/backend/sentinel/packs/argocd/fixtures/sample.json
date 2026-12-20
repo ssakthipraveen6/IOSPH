@@ -1,0 +1,52 @@
+{
+  "routes": {
+    "/api/v1/applications": {
+      "items": [
+        {
+          "metadata": {
+            "name": "sample-web"
+          },
+          "status": {
+            "sync": {
+              "status": "OutOfSync"
+            },
+            "health": {
+              "status": "Degraded"
+            },
+            "operationState": {
+              "phase": "Failed",
+              "startedAt": "2026-01-01T00:00:00Z"
+            }
+          }
+        },
+        {
+          "metadata": {
+            "name": "sample-api"
+          },
+          "status": {
+            "sync": {
+              "status": "Synced"
+            },
+            "health": {
+              "status": "Progressing"
+            },
+            "operationState": {
+              "phase": "Running",
+              "startedAt": "2020-01-01T00:00:00Z"
+            }
+          }
+        }
+      ]
+    },
+    "/api/v1/clusters": {
+      "items": [
+        {
+          "name": "in-cluster",
+          "connectionState": {
+            "status": "Successful"
+          }
+        }
+      ]
+    }
+  }
+}

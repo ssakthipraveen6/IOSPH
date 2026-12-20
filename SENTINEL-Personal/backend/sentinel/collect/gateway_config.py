@@ -1,4 +1,5 @@
 from pathlib import Path
+import socket
 from typing import Any
 from jinja2 import Environment, FileSystemLoader
 
@@ -9,6 +10,16 @@ _TEMPLATES = Environment(
     loader=FileSystemLoader(Path(__file__).parent / "templates"),
     autoescape=False,
 )
+
+DB_DEFAULT_PORTS = {"postgresql": 5432, "oracle": 1521, "sqlserver": 1433}
+
+
+def database_endpoint(comp_id: str, comp: Any) -> tuple[str, int]:
+    """Host and port the gateway's receiver for one database connects to (also used by `sentinel ports`)."""
+    engine = getattr(comp, "engine", "postgresql")
+    port = getattr(comp, "port", None) or DB_DEFAULT_PORTS[engine]
+    host = comp.hosts[0] if comp.hosts else comp_id
+    return host, port
 
 
 def render_gateway_config(
@@ -32,10 +43,8 @@ def render_gateway_config(
 
                 env_key = db_env_key(app_id, comp_id)
                 engine = getattr(comp, "engine", "postgresql")
-                default_ports = {"postgresql": 5432, "oracle": 1521, "sqlserver": 1433}
                 receiver_prefix = {"postgresql": "postgresql", "oracle": "oracledb", "sqlserver": "sqlserver"}[engine]
-                port = getattr(comp, "port", None) or default_ports[engine]
-                host = comp.hosts[0] if comp.hosts else comp_id
+                host, port = database_endpoint(comp_id, comp)
                 key = f"{app_id}-{comp_id}"
                 databases.append(
                     {
@@ -65,6 +74,9 @@ def render_gateway_config(
     ch_nodes = settings.clickhouse_nodes or [settings.clickhouse_url]
     return tpl.render(
         victoria_nodes=settings.victoria_nodes,
+        site=settings.site,
+        # The gateway's own host (the worker renders this file on each node for its local gateway).
+        collector_id=socket.gethostname(),
         victoria_auth=bool(settings.victoria_password_secret),
         victoria_user=settings.victoria_user,
         clickhouse_nodes=ch_nodes,

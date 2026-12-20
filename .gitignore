@@ -1,51 +1,52 @@
-# Environment and secrets
-.env
-.env.*
-*.env
-!*.env.example
-!sentinel.dev.env
-
-# Large archives and backups
-*.zip
-*.tar.gz
-*.bak
-
-# Python & test caches
+# Dependencies & virtualenvs
+node_modules/
+**/node_modules/
 .venv/
+**/.venv/
 venv/
+**/venv/
+
+# Build & offline deployment bundles
+dist-bundle/
+**/dist-bundle/
+*.rpm
+/SENTINEL-Personal/frontend/dist/
+/SENTINEL-Personal/backend/build/
+*.egg-info/
+**/backend/*.egg-info/
 __pycache__/
+**/__pycache__/
 *.py[cod]
+*.tsbuildinfo
+
+# Local databases, runtime logs, caches, backups
+# (Rooted so source folders like backend/sentinel/logs and frontend/src/views/logs are NOT ignored)
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+/logs
+/SENTINEL-Personal/logs/
+*.log
 .pytest_cache/
+**/.pytest_cache/
 .mypy_cache/
 .ruff_cache/
-*.egg-info/
-
-# Runtime databases & caches
-*.db
-*.sqlite
-*.sqlite3
-sentinel_db.json
-database/team_rota.json
-.runtime/
-
-# Logs & audit logs
-logs/sentinel_audit.log
-logs/
-*.log
-nas_logs/
-
-# Dependencies, build & test outputs
-node_modules/
-dist/
-dist-ssr/
-apps/web/dist/
-test-results/
+backups/
+**/backups/
 playwright-report/
-coverage/
+test-results/
 
-# Editor / OS / local scratch
-.tempmediaStorage/
-.vscode/
-.idea/
+# Local secrets & runtime env files (NEVER commit)
+**/config/secrets.local.env
+*.local.env
+.env
+**/.env
+*.pem
+*.key
+*.pfx
+
+# OS / editor noise
 .DS_Store
 Thumbs.db
+~$*

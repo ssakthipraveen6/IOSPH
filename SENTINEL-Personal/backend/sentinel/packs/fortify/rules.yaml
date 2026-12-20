@@ -1,0 +1,21 @@
+- id: fortify-sensor-down
+  name: Fortify sensor offline
+  kind: threshold
+  query: fortify_sensor_up
+  op: '<'
+  threshold: 1
+  for_s: 300
+  severity: warning
+  scope:
+    app: fortify
+
+- id: fortify-queue-high
+  name: Fortify scan queue high
+  kind: threshold
+  query: fortify_scan_jobs
+  op: '>'
+  threshold: 20
+  for_s: 1800
+  severity: warning
+  scope:
+    app: fortify

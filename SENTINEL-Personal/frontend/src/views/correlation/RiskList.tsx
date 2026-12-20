@@ -80,7 +80,7 @@ export function RiskList({ items, limit }: { items: RiskItem[]; limit?: number }
       ))}
       {limit && items.length > limit && (
         <li style={{ fontSize: 12 }}>
-          <Link to="/correlation?tab=risks">{items.length - limit} more</Link>
+          <Link to="/problems?view=map&tab=risks">{items.length - limit} more</Link>
         </li>
       )}
     </ul>

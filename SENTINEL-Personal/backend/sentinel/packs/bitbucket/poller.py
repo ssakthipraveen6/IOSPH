@@ -17,6 +17,7 @@ from sentinel.packs.base import (
     load_log_patterns_yaml,
     load_rules_yaml,
     register_pack,
+    resolve_targets,
     resolve_url_and_auth,
     safe_poll,
 )
@@ -58,16 +59,60 @@ class BitbucketPack:
         get_secret: Callable[[str], str],
         breakers: BreakerRegistry | None = None,
     ) -> list[Sample]:
-        base, headers, auth = resolve_url_and_auth(app, get_secret)
+        targets = resolve_targets(app, get_secret)
+        if not targets:
+            return []
+        all_samples: list[Sample] = []
+        for t in targets:
+            if t.role == "mirror":
+                def _do_mirror(target=t) -> list[Sample]:
+                    now = datetime.now(timezone.utc)
+                    m_name = target.labels.get("mirror") or target.instance or target.id
+                    resp = http.get(f"{target.url}/status", headers=target.headers, auth=target.auth)
+                    resp.raise_for_status()
+                    state = str(resp.json().get("state") or "UNKNOWN")
+                    out = [
+                        Sample(
+                            {"sentinel_app": app.app, "mirror": m_name, "state": state},
+                            1.0 if state.upper() == "SYNCHRONIZED" else 0.0,
+                            now,
+                            "bitbucket_mirror_state",
+                        )
+                    ]
+                    return out
 
-        def _do() -> list[Sample]:
-            now = datetime.now(timezone.utc)
-            resp = http.get(f"{base}/status", headers=headers, auth=auth)
-            resp.raise_for_status()
-            up = 1.0 if resp.json().get("state") == "RUNNING" else 0.0
-            return [Sample({"sentinel_app": app.app}, up, now, "pack_up")]
+                all_samples.extend(safe_poll(app, t.url, _do_mirror, breakers=breakers, target=t))
+                continue
 
-        return safe_poll(app, base, _do, breakers=breakers)
+            def _do(target=t) -> list[Sample]:
+                now = datetime.now(timezone.utc)
+                resp = http.get(f"{target.url}/status", headers=target.headers, auth=target.auth)
+                resp.raise_for_status()
+                up = 1.0 if resp.json().get("state") == "RUNNING" else 0.0
+                out = [Sample({"sentinel_app": app.app}, up, now, "pack_up")]
+                try:
+                    mr = http.get(f"{target.url}/rest/mirroring/latest/mirrorServers", headers=target.headers, auth=target.auth)
+                    if mr.status_code == 200:
+                        now_ms = now.timestamp() * 1000.0
+                        for m in mr.json().get("values") or []:
+                            m_name = str(m.get("name") or m.get("id") or "mirror")
+                            seen_ms = m.get("lastSeenDate")
+                            if isinstance(seen_ms, (int, float)) and seen_ms > 0:
+                                age_s = max(0.0, (now_ms - float(seen_ms)) / 1000.0)
+                                out.append(Sample({"sentinel_app": app.app, "mirror": m_name}, age_s, now, "bitbucket_mirror_last_seen_seconds"))
+                                if m.get("enabled", True) is not False:
+                                    # Bitbucket has no documented lag endpoint (the old syncProgress call
+                                    # is not in the Data Center REST API). Lag = time since the upstream
+                                    # last heard from an enabled mirror; the mirror's own /status says
+                                    # whether it is SYNCHRONIZED (bitbucket_mirror_state).
+                                    out.append(Sample({"sentinel_app": app.app, "mirror": m_name}, age_s, now,
+                                                      "bitbucket_mirror_sync_lag_seconds"))
+                except (httpx.HTTPError, ValueError):
+                    pass
+                return out
+
+            all_samples.extend(safe_poll(app, t.url, _do, breakers=breakers, target=t))
+        return all_samples
 
     def default_rules(self) -> list[AlertRule]:
         return load_rules_yaml(Path(__file__).parent / "rules.yaml")
@@ -132,13 +177,18 @@ class BitbucketPack:
             resp = http.get(f"{base}/rest/mirroring/1.0/mirrors", headers=headers, auth=auth)
             resp.raise_for_status()
             items = resp.json().get("values", resp.json().get("mirrors", []))
-            return [
-                Member(
-                    name=str(m.get("name") or m.get("id", "mirror")),
-                    state="online" if m.get("enabled", True) else "offline",
-                )
-                for m in items
-            ]
+            mirror_filter = (group.labels.get("mirror") or "").lower()
+            region_filter = (group.region or "").lower()
+            members: list[Member] = []
+            for m in items:
+                name = str(m.get("name") or m.get("id", "mirror"))
+                low = name.lower()
+                if mirror_filter and mirror_filter not in low:
+                    continue
+                if not mirror_filter and region_filter and region_filter not in low:
+                    continue
+                members.append(Member(name=name, state="online" if m.get("enabled", True) else "offline"))
+            return members
         resp = http.get(f"{base}/rest/api/1.0/cluster/nodes", headers=headers, auth=auth)
         resp.raise_for_status()
         return [

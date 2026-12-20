@@ -1,0 +1,30 @@
+# Optional per-app chart definitions for uploaded raw .xlsx or .csv reports.
+# Keeps extracted app reports untouched: no _charts tab needed inside the Excel file.
+#
+# Supported types: line | bar | pie | donut | stat | table
+# For .csv uploads, set `sheet: data`.
+#
+# Example (uncomment and match your real app id and column headers):
+#
+# jenkins:
+#   - chart: agent-status-donut
+#     sheet: data
+#     type: donut
+#     title: Agents by status
+#     x: Status
+#     y: [Count]
+#   - chart: top-failures-bar
+#     sheet: Builds
+#     type: bar
+#     title: Top 10 failing jobs
+#     x: Job
+#     y: [Failures]
+#     top_n: 10
+#     sort_dir: desc
+#   - chart: duration-trend
+#     sheet: Daily
+#     type: line
+#     title: Build duration trend
+#     x: Date
+#     y: [AvgSec, P95Sec]
+#     sort_dir: asc

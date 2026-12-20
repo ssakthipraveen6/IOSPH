@@ -1,0 +1,40 @@
+- id: argocd-cluster-disconnected
+  name: Argo CD cluster disconnected
+  kind: threshold
+  query: argocd_cluster_connected
+  op: '<'
+  threshold: 1
+  for_s: 120
+  severity: critical
+  scope:
+    app: argocd
+- id: argocd-apps-degraded
+  name: Argo CD degraded applications
+  kind: threshold
+  query: argocd_apps_degraded
+  op: '>'
+  threshold: 0
+  for_s: 600
+  severity: warning
+  scope:
+    app: argocd
+- id: argocd-sync-failed
+  name: Argo CD sync failed
+  kind: threshold
+  query: argocd_sync_failed
+  op: '>'
+  threshold: 0
+  for_s: 300
+  severity: warning
+  scope:
+    app: argocd
+- id: argocd-progressing-stuck
+  name: Argo CD apps stuck progressing over 30m
+  kind: threshold
+  query: argocd_apps_progressing_stuck
+  op: '>'
+  threshold: 0
+  for_s: 300
+  severity: warning
+  scope:
+    app: argocd

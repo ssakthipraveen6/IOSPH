@@ -45,15 +45,7 @@ components:
     region: emea
     env: staging
     hosts: ["https://aquasec-stg.example.internal"]
-node_groups:
-  - id: enforcers
-    name: Aqua Enforcers
-    role: enforcer
-    os: linux
-    region: emea
-    expected_count: 0
-    discovery: k8s             # FILL: set expected_count to the replica count
-    owner_group: secops
+node_groups: []
 
 # Licence: fill in after checking it once against your instance
 # (`sentinel capture-fixtures --app aquasec`). Until then it shows "not configured".
@@ -62,3 +54,25 @@ node_groups:
 #     path: /api/v2/licenses
 #     expires_field: data.0.expiration
 #     product: Aqua Enterprise
+
+# Certificates and keys tracked for expiry (read-only; secret contents are never logged).
+# FILL the host and CyberArk object names; until then they show as "unknown" and
+# `sentinel setup-check` lists them. See docs/guides/inventory.md "Credentials and licences".
+credentials:
+  - id: url-cert
+    kind: certificate
+    expires_from: tls
+    tls_endpoints: ["FILL-aquasec-host:443"]     # the certificate users see on the app URL
+    owner_group: secops
+  - id: app-cert
+    kind: certificate
+    expires_from: cyberark_file                # .crt stored in CyberArk (PEM in the secret field)
+    safe: FILL-safe                            # empty = SENTINEL_CYBERARK_SAFE
+    object: FILL-aquasec-cert
+    tls_endpoints: ["FILL-aquasec-host:443"]     # also flags "served cert differs from the safe"
+    owner_group: secops
+  - id: app-key
+    kind: private_key
+    paired_with: app-cert                      # takes the certificate's date
+    object: FILL-aquasec-key
+    owner_group: secops

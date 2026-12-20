@@ -1,0 +1,20 @@
+- id: argowf-failed-1h
+  name: Argo Workflows failures in last hour
+  kind: threshold
+  query: argoworkflows_failed_1h
+  op: '>'
+  threshold: 3
+  for_s: 300
+  severity: warning
+  scope:
+    app: argoworkflows
+- id: argowf-oldest-running
+  name: Argo Workflows running over 2h
+  kind: threshold
+  query: argoworkflows_oldest_running_seconds
+  op: '>'
+  threshold: 7200
+  for_s: 300
+  severity: warning
+  scope:
+    app: argoworkflows

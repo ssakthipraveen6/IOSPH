@@ -1,5 +1,6 @@
 from logging.config import fileConfig
 import os
+from pathlib import Path
 
 from alembic import context
 from sqlalchemy import engine_from_config, pool
@@ -11,6 +12,16 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 # Real deployments pass the DSN in the environment so no password sits in alembic.ini.
+# When it is not in the environment, read the same sentinel.env the services read
+# (SENTINEL_CONFIG_FILE, default C:\sentinel\config\sentinel.env), exactly as install.ps1
+# and sentinel-launch do, so a hand-run `alembic upgrade head` uses the real database.
+if not os.environ.get("SENTINEL_DATABASE_URL"):
+    _env_file = Path(os.environ.get("SENTINEL_CONFIG_FILE", r"C:\sentinel\config\sentinel.env"))
+    if _env_file.is_file():
+        from sentinel.launch import load_env_file
+
+        load_env_file(_env_file)
+        os.environ["SENTINEL_CONFIG_FILE"] = str(_env_file)
 if os.environ.get("SENTINEL_DATABASE_URL"):
     config.set_main_option("sqlalchemy.url", os.environ["SENTINEL_DATABASE_URL"])
 

@@ -1,0 +1,65 @@
+# Environment and secrets
+.env
+.env.*
+*.env
+!*.env.example
+!sentinel.dev.env
+
+# Large archives and backups
+*.zip
+*.tar.gz
+*.bak
+
+# Python & test caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+
+# Runtime databases & caches
+*.db
+*.sqlite
+*.sqlite3
+sentinel_db.json
+database/team_rota.json
+.runtime/
+
+# Logs & audit logs (runtime output only)
+/logs/
+SENTINEL-Personal/logs/
+SENTINEL-Personal/backend/logs/
+*.log
+nas_logs/
+# Keep code folders that are named logs
+!SENTINEL-Personal/backend/sentinel/logs/
+!SENTINEL-Personal/backend/tests/logs/
+!SENTINEL-Personal/frontend/src/views/logs/
+# Keep demo log samples
+!SENTINEL-Personal/fixtures/demo/logs/
+!SENTINEL-Personal/fixtures/demo/logs/**
+
+# Excel dashboards: Parquet cache and in-progress uploads (rebuilt from the .xlsx files)
+.cache/
+*.xlsx.uploading
+.tmp-*.xlsx
+*.parquet.recast
+
+# Dependencies, build & test outputs
+node_modules/
+dist/
+dist-ssr/
+apps/web/dist/
+test-results/
+playwright-report/
+coverage/
+
+# Editor / OS / local scratch
+.tempmediaStorage/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

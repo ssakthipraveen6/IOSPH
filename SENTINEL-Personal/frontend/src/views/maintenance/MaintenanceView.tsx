@@ -3,6 +3,7 @@ import { apiFetch } from "../../api/client";
 import { DataTable } from "../../shared/DataTable";
 import { EmptyState } from "../../shared/EmptyState";
 import { readApiError, useApi } from "../../shared/useApi";
+import { useRole } from "../../shared/useRole";
 import { ViewFrame } from "../../shared/ViewFrame";
 
 interface WindowRow extends Record<string, unknown> {
@@ -25,6 +26,7 @@ function isActive(w: WindowRow): boolean {
 export function MaintenanceView({ embedded = false }: { embedded?: boolean }) {
   const { data, error, loading, reload } = useApi<{ windows?: WindowRow[] }>("/api/maintenance");
   const [showForm, setShowForm] = useState(false);
+  const canEdit = useRole().atLeast("operator");
   const [scopeTarget, setScopeTarget] = useState("");
   const [start, setStart] = useState(() => new Date().toISOString().slice(0, 16));
   const [end, setEnd] = useState(() => new Date(Date.now() + 3600_000).toISOString().slice(0, 16));
@@ -61,16 +63,16 @@ export function MaintenanceView({ embedded = false }: { embedded?: boolean }) {
       {embedded && (
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
           {formError && <span role="alert" style={{ color: "var(--crit)", fontSize: 13 }}>{formError}</span>}
-          <button
+          {canEdit && <button
             type="button"
             onClick={() => setShowForm((v) => !v)}
             style={{ marginLeft: "auto", padding: "6px 12px", borderRadius: 4, border: "1px solid var(--line)", background: "var(--panel)", color: "var(--text)", cursor: "pointer" }}
           >
             New window
-          </button>
+          </button>}
         </div>
       )}
-      {showForm && (
+      {showForm && canEdit && (
         <div style={{ background: "var(--panel)", border: "1px solid var(--line)", borderRadius: 8, padding: 12, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "end" }}>
           <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12 }}>
             App or component
@@ -129,7 +131,7 @@ export function MaintenanceView({ embedded = false }: { embedded?: boolean }) {
       loading={loading && !data}
       error={error ?? formError}
       actions={
-        <button
+        canEdit && <button
           type="button"
           onClick={() => setShowForm((v) => !v)}
           style={{ padding: "6px 12px", borderRadius: 4, border: "1px solid var(--line)", background: "var(--panel)", color: "var(--text)", cursor: "pointer" }}

@@ -1,6 +1,6 @@
 # Demo (`stg_demo`) Field Checklist
 
-All views below are populated when `SENTINEL_DEMO_ENV=true`, `sentinel demo seed --backfill 7d --reset` has been run, and the `DEMO` (`stg_demo`) environment is selected.
+All views below are populated when `SENTINEL_DEMO_ENV=true`, `sentinel demo seed --reset` has been run (metrics are back-filled by the demo feed itself, `SENTINEL_DEMO_BACKFILL_DAYS`, default 30), and the `DEMO` (`stg_demo`) environment is selected.
 
 | View ID | Route | Demo Data Source | Key Tiles / Fields Populated |
 | --- | --- | --- | --- |
@@ -24,10 +24,12 @@ All views below are populated when `SENTINEL_DEMO_ENV=true`, `sentinel demo seed
 | `maintenance` | `/maintenance` | `MaintenanceWindowRow` (`demo-mw-past/active/future`) | Past, active, and upcoming maintenance windows |
 | `security` | `/security` | `CveFindingRow` (`demo-cve-1..5`) | CRITICAL/HIGH/MEDIUM/LOW CVE findings & app breakdown |
 | `versions` | `/versions` | `PackFactRow` (`kind="version"`) | Expected vs actual component versions with drift flag |
-| `licences` | `/licences` | `PackFactRow` (`kind="licence"`), `cert_expiry_days` | Product licences (seat usage, days left) & TLS cert expiry |
+| `licences` | `/licences` | `PackFactRow` (`kind="licence"`, one per product app), `url_cert_days_left` (every demo URL), `cert_expiry_days` | 8 product licences (seats, days left; TeamCity 5 days, Jenkins 12) and 14 TLS certificates (SonarQube 6 days critical) |
 | `management` | `/management` | `inventory-demo/apps/*.yaml`, `PackFactRow` | App inventory, owners, pack facts |
 | `slos` | `/slos` | `inventory-demo/apps/*.yaml`, `sentinel_component_status` | SLO targets, 24h attainment, error budget |
 | `dashboards` | `/dashboards` | `DashboardRow` (`demo-dash-1..2`) | Custom metric dashboards |
+| `metrics` | `/metrics` | demo metrics | Example query buttons (only for metrics present), e.g. CPU by app, Jenkins build queue |
+| `anomalies` | `/anomalies` | `AnomalyRow` (`demo-anom-1..8`) | 6 open (slowness, resource, logs, errors; low/medium/high), 2 closed (status All); "What changed?" works. The worker never closes or alerts on demo rows |
 | `excel-dashboards` | `/excel-dashboards` | `excel-dashboards-demo/*.xlsx` | `demo-jenkins.xlsx`, `demo-artifactory.xlsx` |
 | `alerts` | `/alerts` | `AlertRuleRow` (`demo-rule-1..3`), `AlertEventRow`, `OncallRotaRow` | Alert rules, firing/resolved events, 14-day on-call rota |
 | `reports` | `/reports` | `ReportScheduleRow` (`demo-rep-1`) | Scheduled report definitions |

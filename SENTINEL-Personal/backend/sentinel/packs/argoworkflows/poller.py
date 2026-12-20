@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import httpx
 
@@ -24,6 +24,16 @@ from sentinel.packs.base import (
 from sentinel.stores.metrics import Sample
 
 
+def _parse_iso(ts: object) -> datetime | None:
+    if not isinstance(ts, str) or not ts.strip():
+        return None
+    try:
+        dt = datetime.fromisoformat(ts.strip().replace("Z", "+00:00"))
+        return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+
+
 class ArgoWorkflowsPack:
     """Argo Workflows app pack."""
 
@@ -46,18 +56,48 @@ class ArgoWorkflowsPack:
 
     def poll(self, app: AppFile, http: httpx.Client, get_secret: Callable[[str], str], breakers: BreakerRegistry | None = None) -> list[Sample]:
         base, headers, auth = resolve_url_and_auth(app, get_secret)
+        comp = next((c for c in app.components if c.kind == "url" and c.enabled and c.hosts), None)
+        namespace = (comp.labels.get("namespace") if comp else None) or "argo"
+        fields = "items.metadata.name,items.status.phase,items.status.startedAt,items.status.finishedAt"
 
         def _do() -> list[Sample]:
             now = datetime.now(timezone.utc)
-            resp = http.get(f"{base}/api/v1/workflows/argo", headers=headers, auth=auth)
+            cutoff_1h = now - timedelta(hours=1)
+            resp = http.get(
+                f"{base}/api/v1/workflows/{namespace}",
+                params={"fields": fields},
+                headers=headers,
+                auth=auth,
+            )
             resp.raise_for_status()
             items = resp.json().get("items") or []
-            running = sum(1 for w in items if (w.get("status") or {}).get("phase") == "Running")
-            failed = sum(1 for w in items if (w.get("status") or {}).get("phase") in ("Failed", "Error"))
+            running = 0
+            pending = 0
+            failed = 0
+            failed_1h = 0
+            oldest_running_s = 0.0
+            for w in items:
+                st = w.get("status") or {}
+                phase = st.get("phase")
+                if phase == "Running":
+                    running += 1
+                    started = _parse_iso(st.get("startedAt"))
+                    if started:
+                        oldest_running_s = max(oldest_running_s, (now - started).total_seconds())
+                elif phase == "Pending":
+                    pending += 1
+                elif phase in ("Failed", "Error"):
+                    failed += 1
+                    finished = _parse_iso(st.get("finishedAt"))
+                    if finished and finished >= cutoff_1h:
+                        failed_1h += 1
             return [
                 Sample({"sentinel_app": app.app}, 1.0, now, "pack_up"),
                 Sample({"sentinel_app": app.app}, float(running), now, "argoworkflows_running"),
+                Sample({"sentinel_app": app.app}, float(pending), now, "argoworkflows_pending"),
                 Sample({"sentinel_app": app.app}, float(failed), now, "argoworkflows_failed"),
+                Sample({"sentinel_app": app.app}, float(failed_1h), now, "argoworkflows_failed_1h"),
+                Sample({"sentinel_app": app.app}, oldest_running_s, now, "argoworkflows_oldest_running_seconds"),
             ]
 
         return safe_poll(app, base, _do, breakers=breakers)

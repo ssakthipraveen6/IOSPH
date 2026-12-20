@@ -314,6 +314,7 @@ def test_default_jobs_has_all_18_jobs():
         "db_queries",
         "backup_status",
         "reports",
+        "digest",
         "send_pending_incidents",
         "archive_logs",
         "reload_inventory",
@@ -333,6 +334,12 @@ def test_default_jobs_has_all_18_jobs():
         "sync_rota",
         "run_journeys",
         "sync_dynatrace",
+        "s3_check",
+        "credential_expiry",
+        "series_budget",
+        "audit_verify",
+        "audit_export",
+        "verify_fix_runs",
     }
     assert expected == names
 

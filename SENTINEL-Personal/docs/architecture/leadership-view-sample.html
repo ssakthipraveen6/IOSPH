@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SENTINEL DevOps leadership and shared infra view (sample v2)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a0d18);--zone:light-dark(#eef2ff,#141a2e);--ink:light-dark(#0b0d14,#e9ecf5);--mute:light-dark(#50566a,#9aa2bb);--line:light-dark(#d5dbec,#2a3250);--brand:#1240e0;--ok:light-dark(#178a4a,#3fcf7f);--warn:light-dark(#b87200,#f2b33d);--crit:light-dark(#cc2a22,#ff6b61);--nod:light-dark(#8a8f9c,#6d7388);--sel:light-dark(#1240e0,#7d9bff)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;line-height:1.15;margin:0}
+h1{font-size:clamp(22px,3vw,30px)}h2{font-size:19px;margin:22px 0 10px}h3{font-size:15px;margin-bottom:8px}
+button{font:inherit;color:inherit;min-height:34px;padding:5px 13px;border:1px solid var(--line);background:var(--bg);border-radius:8px;cursor:pointer}
+button:focus-visible{outline:2px solid var(--sel);outline-offset:2px}
+.strip{background:var(--brand);color:#fff;display:flex;gap:14px;align-items:center;padding:10px 20px;flex-wrap:wrap}
+.strip b{font-family:"Space Grotesk";font-size:20px;letter-spacing:.5px}.strip .grow{flex:1}
+.strip button{background:rgba(255,255,255,.14);color:#fff;border-color:rgba(255,255,255,.4)}
+.strip button[aria-pressed=true]{background:#fff;color:var(--brand)}
+main{padding:18px clamp(14px,3vw,28px) 40px;max-width:1280px;margin:0 auto}
+.why{background:var(--zone);border-left:3px solid var(--brand);padding:10px 14px;border-radius:0 8px 8px 0;margin:12px 0 16px;font-size:14px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--line);margin:14px 0 4px}
+.tabs button{border:0;border-bottom:3px solid transparent;border-radius:0;background:none;font-weight:500}
+.tabs button[aria-selected=true]{border-bottom-color:var(--brand);color:var(--sel)}
+.grid{display:grid;gap:12px}.g7{grid-template-columns:repeat(auto-fit,minmax(160px,1fr))}.g2{grid-template-columns:repeat(auto-fit,minmax(360px,1fr))}.g3{grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
+.panel{border:1px solid var(--line);border-radius:10px;padding:14px;background:var(--bg)}
+.kpi{border-top:4px solid var(--nod)}.kpi.ok{border-top-color:var(--ok)}.kpi.warn{border-top-color:var(--warn)}.kpi.crit{border-top-color:var(--crit)}
+.kpi b{display:block;font:600 28px "Space Grotesk"}.kpi span{font-size:13px;color:var(--mute)}
+.src{display:inline-block;font-size:11px;padding:1px 8px;border-radius:99px;border:1px solid currentColor;margin-top:6px;white-space:normal}
+.src.have{color:var(--ok)}.src.part{color:var(--warn)}.src.new{color:var(--crit)}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:7px 8px;border-top:1px solid var(--line);vertical-align:top}
+th{font-weight:600;color:var(--mute);font-size:13px;border-top:0}
+.scroll{overflow-x:auto}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:middle}
+.d-ok{background:var(--ok)}.d-warn{background:var(--warn)}.d-crit{background:var(--crit)}.d-nod{background:var(--nod)}
+.bar{height:8px;border-radius:99px;background:var(--zone);overflow:hidden}.bar i{display:block;height:100%;background:var(--ok)}
+.bar i.warn{background:var(--warn)}.bar i.crit{background:var(--crit)}
+.tag{font-size:12px;padding:1px 8px;border-radius:6px;background:var(--zone);white-space:nowrap}
+.theirs{border-left:4px dashed var(--warn)}
+.note{font-size:13px;color:var(--mute)}
+.lvl{font:600 12px Inter;padding:1px 7px;border-radius:6px;border:1px solid var(--line)}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--mute);margin:6px 0}
+[hidden]{display:none!important}
+#period button[aria-pressed=true]{background:var(--brand);color:#fff;border-color:var(--brand)}
+#shared tbody tr:hover,#shared tbody tr:focus{background:var(--zone)}
+#log td:first-child,#log td:nth-child(2),#log td:nth-child(3){white-space:nowrap}
+</style>
+</head>
+<body>
+<div class="strip">
+  <b>SENTINEL</b><span>DevOps leadership &amp; shared infra (sample v2, demo data)</span><span class="grow"></span>
+  <span>PROD</span>
+  <button id="theme" aria-pressed="false" title="Toggle light or dark">Dark</button>
+</div>
+<main>
+<h1>Are our DevOps tools stable, safe and in control?</h1>
+<div class="why"><b>Sample only.</b> Proposed new menu entry <b>Report &gt; Leadership</b>. Scope: only the DevOps tools we run (Jenkins, Bitbucket, Artifactory, TeamCity, Fortify, SonarQube, GitHub, Nexus IQ, Aqua, Argo CD, Argo Workflows, Performance Center, MCP, code review, image builder) and the infra they depend on. All numbers are demo data. Tile tags:
+<span class="src have">have</span> SENTINEL collects it today,
+<span class="src part">partial</span> data exists, small change needed,
+<span class="src new">new</span> new collector or YAML.</div>
+
+<div class="tabs" role="tablist">
+  <button role="tab" aria-selected="true" data-tab="one">One page</button>
+  <button role="tab" aria-selected="false" data-tab="detail">Detail by area</button>
+  <button role="tab" aria-selected="false" data-tab="shared">Shared infra: not ours, affects us</button>
+  <button role="tab" aria-selected="false" data-tab="cover">Coverage map</button>
+</div>
+
+<!-- ============ TAB 1: ONE PAGE ============ -->
+<section id="tab-one" role="tabpanel">
+<h2>Last 30 days at a glance</h2>
+<div class="grid g7">
+  <div class="panel kpi warn"><b>13 of 15</b><span>Tools met their availability target (Jenkins CI, SSO login below)</span><br><span class="src have">have: SLOs + health rollup</span></div>
+  <div class="panel kpi crit"><b>3 / 9</b><span>P1 / P2 incidents on our tools (last 30 days: 1 / 13)</span><br><span class="src part">partial: ServiceNow priority</span></div>
+  <div class="panel kpi crit"><b>812 min</b><span>Downtime on our tools caused by shared infra (61% of all)</span><br><span class="src part">partial: root cause owner</span></div>
+  <div class="panel kpi warn"><b>11 of 15</b><span>Tools with a tested DR or restore in the last 6 months</span><br><span class="src new">new: DR drill YAML</span></div>
+  <div class="panel kpi crit"><b>7</b><span>Critical CVEs on tool hosts past 15-day patch SLA</span><br><span class="src part">partial: CVE age vs SLA</span></div>
+  <div class="panel kpi warn"><b>3</b><span>Certificates or tool licences expiring in 30 days</span><br><span class="src have">have: licences view</span></div>
+  <div class="panel kpi warn"><b>6.1%</b><span>Changes to our tools that caused an incident (target under 5%)</span><br><span class="src part">partial: CR + incident link</span></div>
+</div>
+
+<div class="grid g2" style="margin-top:12px">
+  <div class="panel">
+    <h3>Developer journeys our 3,000 teams depend on</h3>
+    <div class="scroll"><table>
+      <tr><th>Journey</th><th>Availability</th><th>Target</th><th>Error budget left</th></tr>
+      <tr><td><span class="dot d-ok"></span>Code push and PR (Bitbucket, GitHub)</td><td>99.98%</td><td>99.95%</td><td><div class="bar"><i style="width:82%"></i></div></td></tr>
+      <tr><td><span class="dot d-crit"></span>Build (Jenkins, TeamCity)</td><td>99.81%</td><td>99.95%</td><td><div class="bar"><i class="crit" style="width:4%"></i></div></td></tr>
+      <tr><td><span class="dot d-ok"></span>Artifact pull and publish (Artifactory)</td><td>99.97%</td><td>99.95%</td><td><div class="bar"><i style="width:61%"></i></div></td></tr>
+      <tr><td><span class="dot d-warn"></span>Scan gate (Fortify, SonarQube, Nexus IQ, Aqua)</td><td>99.93%</td><td>99.90%</td><td><div class="bar"><i class="warn" style="width:28%"></i></div></td></tr>
+      <tr><td><span class="dot d-ok"></span>Deploy (Argo CD, Argo Workflows)</td><td>99.99%</td><td>99.95%</td><td><div class="bar"><i style="width:90%"></i></div></td></tr>
+      <tr><td><span class="dot d-crit"></span>Login to any tool (SSO, shared)</td><td>99.86%</td><td>99.95%</td><td><div class="bar"><i class="crit" style="width:0%"></i></div></td></tr>
+    </table></div>
+    <span class="src have">have: slo.py burn, journeys, health rollup</span>
+  </div>
+  <div class="panel">
+    <h3>Top risks to our tools</h3>
+    <div class="scroll"><table>
+      <tr><th>Risk</th><th>Owner</th><th>Due</th></tr>
+      <tr><td><span class="dot d-crit"></span>Jenkins and Artifactory both depend on NAS filer EMEA, no tested failover</td><td>Storage team</td><td>15 Jan</td></tr>
+      <tr><td><span class="dot d-crit"></span>Artifactory TLS certificate expires in 12 days</td><td>DevOps</td><td>29 Dec</td></tr>
+      <tr><td><span class="dot d-warn"></span>Shared PostgreSQL disk full in 26 days (Bitbucket, SonarQube)</td><td>DBA team</td><td>12 Jan</td></tr>
+      <tr><td><span class="dot d-warn"></span>SonarQube runs on end-of-life Java 11</td><td>DevOps</td><td>31 Jan</td></tr>
+      <tr><td><span class="dot d-warn"></span>Fortify vendor support ends Mar 2027</td><td>DevOps manager</td><td>28 Feb</td></tr>
+    </table></div>
+    <span class="src part">partial: /api/risks finds them; owner and due date are new</span>
+  </div>
+</div>
+
+<div class="grid g3" style="margin-top:12px">
+  <div class="panel"><h3>Response times (P1 / P2)</h3>
+    <table><tr><th></th><th>Last 30 days</th><th>vs previous</th></tr>
+    <tr><td>MTTD (detect)</td><td>4 min</td><td>same</td></tr><tr><td>MTTA (acknowledge)</td><td>11 min</td><td>3 min faster</td></tr><tr><td>MTTR (restore)</td><td>78 min</td><td>22 min faster</td></tr></table>
+    <span class="src part">partial: MTTR exists; MTTD and MTTA new</span></div>
+  <div class="panel"><h3>Where P1 / P2 started</h3>
+    <table><tr><th>Cause</th><th>Count</th><th>Minutes</th></tr>
+    <tr><td>Our tools (DevOps)</td><td>5</td><td>412</td></tr><tr><td class="theirs" style="padding-left:10px">Shared infra (other teams)</td><td>6</td><td>812</td></tr><tr><td>A change we made</td><td>1</td><td>95</td></tr></table>
+    <p class="note">Over half the downtime started in infra other teams own. See the Shared infra tab.</p>
+    <span class="src have">have: correlation root + owner_group</span></div>
+  <div class="panel"><h3>Changes to our tools</h3>
+    <table><tr><td>Changes</td><td>164</td></tr><tr><td>Caused an incident</td><td>10 (6.1%)</td></tr>
+    <tr><td>Emergency changes</td><td>7</td></tr><tr><td>Deploys or upgrades with no approved CR</td><td>2</td></tr><tr><td>Rolled back</td><td>4</td></tr></table>
+    <span class="src part">partial: CRs and risky flag exist; type and no-CR check new</span></div>
+</div>
+</section>
+
+<!-- ============ TAB 2: DETAIL ============ -->
+<section id="tab-detail" role="tabpanel" hidden>
+<div class="grid g2">
+  <div class="panel"><h3>1. Tool health</h3><table>
+    <tr><td>Synthetic journeys passing (login, push, build, pull, scan)</td><td>23 of 24</td><td><span class="src have">have</span></td></tr>
+    <tr><td>Journey p95: login to green build</td><td>6 min 40 s</td><td><span class="src have">have</span></td></tr>
+    <tr><td>Builds failed by the platform, not by code (agent lost, disk full, timeout)</td><td>1.8%</td><td><span class="src part">partial</span></td></tr>
+    <tr><td>Build queue wait p95 (Jenkins, TeamCity)</td><td>2 min 10 s</td><td><span class="src have">have</span></td></tr>
+    <tr><td>Teams affected by incidents</td><td>~410 of 3,000</td><td><span class="src part">partial</span></td></tr>
+  </table></div>
+  <div class="panel"><h3>2. Backup, restore and DR of our tools</h3><table>
+    <tr><th>Tool</th><th>Last DR / restore test</th><th>RTO target / got</th><th>RPO target / got</th></tr>
+    <tr><td>Jenkins</td><td>Aug 2026</td><td>4 h / 3 h 10 m</td><td>1 h / 40 m</td></tr>
+    <tr><td>Bitbucket</td><td>Oct 2026</td><td>2 h / 1 h 05 m</td><td>15 m / 2 m</td></tr>
+    <tr><td>Artifactory</td><td>Sep 2026</td><td>2 h / 1 h 40 m</td><td>30 m / 12 m</td></tr>
+    <tr><td><span class="dot d-crit"></span>TeamCity</td><td>never</td><td>4 h / not tested</td><td>4 h / not tested</td></tr>
+  </table>
+  <p class="note">Replication lag now: Bitbucket mirror 6 s, Artifactory 41 s, shared PostgreSQL 2 s. Nightly backups OK: 14 of 15. <span class="src have">have: lag, backup_ok</span> <span class="src new">new: drill YAML</span></p></div>
+  <div class="panel"><h3>3. Stability (SRE)</h3><table>
+    <tr><td>Tools burning error budget fast</td><td>2</td><td><span class="src have">have</span></td></tr>
+    <tr><td>Repeat incidents (same cause twice in 30 days)</td><td>3</td><td><span class="src part">partial</span></td></tr>
+    <tr><td>Capacity runway under 30 days</td><td>2 hosts, 1 NAS share</td><td><span class="src have">have</span></td></tr>
+    <tr><td>Headroom before quarter-end release rush</td><td>38%</td><td><span class="src part">partial</span></td></tr>
+    <tr><td>Build agents offline / total</td><td>9 / 420</td><td><span class="src have">have</span></td></tr>
+  </table></div>
+  <div class="panel"><h3>4. Security of our tools</h3><table>
+    <tr><td>Critical / high CVEs open on tool hosts</td><td>19 / 140</td><td><span class="src have">have</span></td></tr>
+    <tr><td>Past patch SLA (15 d critical, 30 d high)</td><td>7 / 22</td><td><span class="src part">partial</span></td></tr>
+    <tr><td>Tool versions or OS / DB / Java end of life</td><td>6</td><td><span class="src have">have</span></td></tr>
+    <tr><td>Tool versions behind vendor's latest supported</td><td>4</td><td><span class="src have">have</span></td></tr>
+    <tr><td>Releases blocked by scan gates (info for teams)</td><td>41</td><td><span class="src have">have</span></td></tr>
+  </table></div>
+  <div class="panel"><h3>5. Access and approvals</h3><table>
+    <tr><td>Fix actions approved by two different people</td><td>100%</td><td><span class="src have">have</span></td></tr>
+    <tr><td>Emergency overrides used</td><td>1</td><td><span class="src have">have</span></td></tr>
+    <tr><td>Admin actions logged in Access &amp; audit</td><td>yes</td><td><span class="src have">have</span></td></tr>
+  </table></div>
+  <div class="panel"><h3>6. Vendors, licences and team load</h3><table>
+    <tr><td>Tool licences: seats used / bought (Jenkins, Artifactory, Fortify)</td><td>88% / 92% / 71%</td><td><span class="src part">partial</span></td></tr>
+    <tr><td>Vendor support ends in 90 days</td><td>Fortify (Mar 2027)</td><td><span class="src part">partial</span></td></tr>
+    <tr><td>Vendor SaaS issues that hit us (CloudBees, JFrog)</td><td>1</td><td><span class="src new">new</span></td></tr>
+    <tr><td>One-click fixes run instead of manual work</td><td>62 (~31 h saved)</td><td><span class="src part">partial</span></td></tr>
+    <tr><td>After-hours pages per on-call person</td><td>4.5 / week</td><td><span class="src part">partial</span></td></tr>
+  </table></div>
+</div>
+</section>
+
+<!-- ============ TAB 3: SHARED INFRA ============ -->
+<section id="tab-shared" role="tabpanel" hidden>
+<div class="why">Our team runs the DevOps tools. Servers, databases, Avi, NAS, network, LDAP/SSO, storage and Kubernetes belong to other teams and we have limited access. SENTINEL watches them <b>from the outside</b>, so we see a problem before 3,000 teams do, and the ticket goes to the team that owns it.<br><b>On by default:</b> every shared item a tool uses (from <code>inventory/shared.yaml</code> and each app's <code>shared:</code> list) gets L0 outside-in checks automatically. Higher levels switch on when the owner team grants read-only access. Only an admin can turn an item off, with a reason, and it stays listed as "not watched".</div>
+<div class="legend"><span><span class="lvl">L0</span> outside-in probes, no access needed</span><span><span class="lvl">L1</span> read-only API or user</span><span><span class="lvl">L2</span> read-only agent on their host</span></div>
+
+<div class="grid g7">
+  <div class="panel kpi crit theirs"><b id="k-now">2</b><span>Shared items hurting our tools now</span></div>
+  <div class="panel kpi crit theirs"><b id="k-inc">-</b><span>Incidents caused by shared infra</span></div>
+  <div class="panel kpi warn theirs"><b id="k-min">-</b><span>Minutes our tools were down or degraded because of them</span></div>
+  <div class="panel kpi warn theirs"><b id="k-top">-</b><span>Top cause</span></div>
+  <div class="panel kpi ok"><b>14 of 17</b><span>Shared items with at least L1 watch</span></div>
+</div>
+
+<div class="panel" style="margin-top:12px">
+<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:space-between">
+  <h3 style="margin:0">Not ours, but affects us</h3>
+  <div role="group" aria-label="Period" id="period"><button data-d="30" aria-pressed="false">30 days</button> <button data-d="90" aria-pressed="true">90 days</button> <button data-d="365" aria-pressed="false">12 months</button></div>
+</div>
+<p class="note">Click a row to see its incidents. Counts every incident on a shared component that caused an issue to one of our DevOps tools, from any of three sources: SENTINEL marked the item as root cause, an owner-team ServiceNow INC on the item's CI overlapped an issue on our tools, or our INC is linked to theirs. Each incident is counted once.</p>
+<div class="scroll"><table id="shared">
+<thead><tr><th>Shared item</th><th>Owner team</th><th>Access</th><th>How SENTINEL watches it</th><th>Status now</th><th>Incidents</th><th>Minutes lost</th><th>Our tools hit</th></tr></thead>
+<tbody></tbody></table></div>
+<span class="src part">partial: shared.yaml, correlation root, ServiceNow INC exist; per-item count and minutes are a new query</span>
+</div>
+
+<div class="panel" style="margin-top:12px">
+<h3>Incident log: caused by shared infra <span class="note" id="log-filter"></span></h3>
+<div class="scroll"><table id="log">
+<thead><tr><th>Date</th><th>Our INC</th><th>Owner team INC</th><th>Shared item</th><th>Priority</th><th>Duration</th><th>Our tools hit</th><th>What happened</th><th>Found by</th><th>Status</th></tr></thead>
+<tbody></tbody></table></div>
+<button id="clear" hidden>Show all items</button>
+</div>
+
+<div class="grid g2" style="margin-top:12px">
+  <div class="panel"><h3>What happens when it is theirs</h3>
+  <ol style="margin:0;padding-left:20px">
+    <li>SENTINEL marks the shared item as the root and our tools as "affected", not "down".</li>
+    <li>The draft incident goes to the owner team's ServiceNow group (from <code>owner_group</code>), linked to our internal incident.</li>
+    <li>Our on-call gets one alert for the shared cause, not one per tool.</li>
+    <li>The count and minutes are kept per shared item, so our SLO report shows "lost to shared infra".</li>
+    <li>Monthly report per owner team: incidents, minutes, our tools hit, ticket numbers. Use it in the service review with that team.</li>
+  </ol></div>
+  <div class="panel"><h3>One-time asks to other teams</h3>
+  <table><tr><th>Team</th><th>Ask</th><th>Level</th></tr>
+  <tr><td>Storage</td><td>Read-only NAS API user</td><td><span class="lvl">L1</span></td></tr>
+  <tr><td>Network</td><td>Read-only Avi user</td><td><span class="lvl">L1</span></td></tr>
+  <tr><td>DBA</td><td>Read-only monitoring DB user</td><td><span class="lvl">L1</span></td></tr>
+  <tr><td>Platform</td><td>Read-only kube role</td><td><span class="lvl">L1</span></td></tr>
+  <tr><td>Server team</td><td>OK to run our read-only agent</td><td><span class="lvl">L2</span></td></tr>
+  <tr><td>IAM</td><td>Test account for synthetic login and LDAP bind</td><td><span class="lvl">L0</span></td></tr>
+  </table>
+  <p class="note">If a team says no, the item stays at L0: still watched from outside, with less detail.</p></div>
+</div>
+</section>
+
+<!-- ============ TAB 4: COVERAGE ============ -->
+<section id="tab-cover" role="tabpanel" hidden>
+<div class="why">How much of this view SENTINEL can fill today. Detail with file names is in <code>leadership-view-mapping.md</code>.</div>
+<div class="panel scroll"><table>
+<tr><th>Area</th><th>Have</th><th>Partial</th><th>New</th><th>Main sources today</th></tr>
+<tr><td>Tool health and journeys</td><td>3</td><td>2</td><td>0</td><td>slo.py, health rollup, journeys, pack pollers</td></tr>
+<tr><td>Backup, restore, DR</td><td>2</td><td>0</td><td>1</td><td>replication lag, backup_ok, single-point risks</td></tr>
+<tr><td>Stability (SRE)</td><td>4</td><td>3</td><td>0</td><td>SLO burn, capacity runway, management MTTR</td></tr>
+<tr><td>Change to our tools</td><td>1</td><td>2</td><td>1</td><td>ServiceNow changes, change impact</td></tr>
+<tr><td>Security of our tools</td><td>4</td><td>1</td><td>0</td><td>Trivy CVEs, EOL map, versions, scan packs</td></tr>
+<tr><td>Access and approvals</td><td>3</td><td>0</td><td>0</td><td>approvals, audit log</td></tr>
+<tr><td>Vendors, licences, team load</td><td>0</td><td>4</td><td>1</td><td>licences, on-call rota, action runs</td></tr>
+<tr><td>Shared infra (with incident counts)</td><td>5</td><td>4</td><td>3</td><td>shared.yaml, Avi / NAS / K8s pollers, DB receivers, URL probes, correlation, ServiceNow</td></tr>
+</table></div>
+<p class="note">Left out on purpose (not DevOps tools): regulator rules, payments and settlement, SOC alerts, business cost per transaction.</p>
+</section>
+</main>
+<script>
+const NOW=new Date('2026-12-17');
+const ITEMS=[
+ {id:'sso',name:'Corporate SSO',team:'IAM',lvl:'L0',how:'Synthetic login every 1 min from both sites; token errors in our tool logs',st:'crit',now:'Slow logins (8.2 s)'},
+ {id:'nas',name:'NAS filer EMEA',team:'Storage',lvl:'L1',how:'Read-only REST: share use, latency; mount check from our hosts',st:'crit',now:'Latency 48 ms'},
+ {id:'pg',name:'Shared PostgreSQL',team:'DBA',lvl:'L1',how:'Read-only DB user: connections, locks, replication lag, disk',st:'warn',now:'Disk full in 26 days'},
+ {id:'avi',name:'Avi controllers',team:'Network',lvl:'L1',how:'Read-only API user: VS health, pool members, SSL expiry',st:'ok',now:'OK'},
+ {id:'k8s',name:'Build Kubernetes clusters',team:'Platform',lvl:'L1',how:'Read-only kube role on our namespaces: pods, PVCs, node pressure',st:'ok',now:'OK'},
+ {id:'ldap',name:'Corporate LDAP',team:'IAM',lvl:'L0',how:'LDAP bind with our service account, bind time',st:'ok',now:'OK (40 ms)'},
+ {id:'dns',name:'DNS',team:'Network',lvl:'L0',how:'Resolve each tool URL from both sites',st:'ok',now:'OK'},
+ {id:'fw',name:'Firewall / proxy path',team:'Network security',lvl:'L0',how:'TCP connect to each dependency port from our hosts',st:'ok',now:'OK'},
+ {id:'srv',name:'Linux / Windows servers',team:'Server team',lvl:'L2',how:'Read-only agent: metrics and our tool logs only',st:'ok',now:'OK'},
+ {id:'cyb',name:'CyberArk',team:'PAM team',lvl:'L0',how:'Fetch a test secret, time it',st:'ok',now:'OK'},
+ {id:'smtp',name:'SMTP relay',team:'Messaging',lvl:'L0',how:'SMTP handshake (no mail sent)',st:'nod',now:'Not set up'},
+ {id:'snow',name:'ServiceNow',team:'ITSM team',lvl:'L1',how:'API reachability and sync age',st:'ok',now:'OK'}
+];
+const INCS=[
+ {d:'2026-12-16',our:'INC0041207',their:'INC0041208',it:'sso',p:'P1',min:95,tools:'Jenkins, Bitbucket, Artifactory, SonarQube +4',what:'SSO login took 8-30 s, then timed out; 410 teams could not log in',st:'Open'},
+ {d:'2026-12-11',our:'INC0040988',src:'SENTINEL + owner INC',their:'INC0040990',it:'nas',p:'P2',min:140,tools:'Jenkins, Artifactory',what:'NAS latency over 40 ms; Jenkins workspace writes slow, builds timed out',st:'Resolved'},
+ {d:'2026-12-02',our:'INC0040511',their:'INC0040512',it:'pg',p:'P2',min:55,tools:'Bitbucket, SonarQube',what:'Shared PostgreSQL hit max connections after DBA patching',st:'Resolved'},
+ {d:'2026-11-27',our:'INC0040210',their:'INC0040214',it:'avi',p:'P2',min:38,tools:'Artifactory',what:'Avi pool member marked down by wrong health monitor after network change',st:'Resolved'},
+ {d:'2026-11-19',our:'INC0039877',their:'INC0039880',it:'nas',p:'P1',min:210,tools:'Jenkins, Artifactory, TeamCity',what:'NAS controller failover; mounts hung on 32 build hosts',st:'Resolved'},
+ {d:'2026-11-08',our:'INC0039402',src:'Owner INC on CI',their:'INC0039405',it:'dns',p:'P2',min:22,tools:'GitHub, Nexus IQ',what:'Internal DNS returned old IP for tool URLs after record move',st:'Resolved'},
+ {d:'2026-10-30',our:'INC0039011',their:'INC0039012',it:'k8s',p:'P2',min:74,tools:'Argo Workflows, image builder',what:'Build cluster node pressure; pods evicted',st:'Resolved'},
+ {d:'2026-10-14',our:'INC0038450',their:'INC0038452',it:'sso',p:'P2',min:45,tools:'All tools',what:'SSO certificate rotated without notice; logins failed until clients refreshed',st:'Resolved'},
+ {d:'2026-09-29',our:'INC0037901',src:'Owner INC on CI',their:'INC0037904',it:'ldap',p:'P2',min:33,tools:'Jenkins, Bitbucket',what:'LDAP bind failures from one domain controller',st:'Resolved'},
+ {d:'2026-08-21',our:'INC0036512',their:'INC0036515',it:'nas',p:'P2',min:88,tools:'Jenkins',what:'NAS share full; Jenkins could not write logs',st:'Resolved'},
+ {d:'2026-07-05',our:'INC0035120',src:'Linked INC',their:'INC0035121',it:'fw',p:'P2',min:120,tools:'Artifactory, Nexus IQ',what:'Firewall rule removed in clean-up; remote repo sync blocked',st:'Resolved'},
+ {d:'2026-05-12',our:'INC0033004',src:'Owner INC on CI',their:'INC0033009',it:'pg',p:'P1',min:160,tools:'Bitbucket',what:'Shared PostgreSQL failover; Bitbucket read-only for 2 h',st:'Resolved'}
+];
+let days=90, filt=null;
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const inPeriod=i=>(NOW-new Date(i.d))/864e5<=days;
+const name=id=>ITEMS.find(x=>x.id===id).name;
+function render(){
+  const inc=INCS.filter(inPeriod);
+  const tb=document.querySelector('#shared tbody'); tb.innerHTML='';
+  const rows=ITEMS.map(x=>{const l=inc.filter(i=>i.it===x.id);return {...x,n:l.length,m:l.reduce((a,b)=>a+b.min,0),p1:l.filter(i=>i.p==='P1').length,tools:[...new Set(l.flatMap(i=>i.tools.split(', ')))].filter(t=>!t.startsWith('+')).slice(0,3).join(', ')}}).sort((a,b)=>b.m-a.m);
+  rows.forEach(r=>{const tr=document.createElement('tr');tr.className='theirs';tr.style.cursor=r.n?'pointer':'default';tr.tabIndex=r.n?0:-1;
+    tr.innerHTML=`<td><b>${esc(r.name)}</b></td><td>${esc(r.team)}</td><td><span class="lvl">${r.lvl}</span></td><td>${esc(r.how)}</td><td><span class="dot d-${r.st}"></span>${esc(r.now)}</td><td><b>${r.n}</b>${r.p1?` <span class="tag">${r.p1} P1</span>`:''}</td><td>${r.m||'-'}</td><td>${esc(r.tools||'-')}</td>`;
+    if(r.n){const go=()=>{filt=filt===r.id?null:r.id;renderLog()};tr.onclick=go;tr.onkeydown=e=>{if(e.key==='Enter')go()}}
+    tb.appendChild(tr)});
+  document.getElementById('k-inc').textContent=inc.length+' ('+inc.filter(i=>i.p==='P1').length+' P1)';
+  document.getElementById('k-min').textContent=inc.reduce((a,b)=>a+b.min,0);
+  document.getElementById('k-top').textContent=rows[0].n?rows[0].name+' ('+rows[0].n+')':'-';
+  renderLog();
+}
+function renderLog(){
+  const l=INCS.filter(inPeriod).filter(i=>!filt||i.it===filt);
+  document.getElementById('log-filter').textContent=(filt?'- '+name(filt):'- all items')+', last '+days+' days, '+l.length+' incidents';
+  document.getElementById('clear').hidden=!filt;
+  document.querySelector('#log tbody').innerHTML=l.map(i=>`<tr><td>${i.d}</td><td>${i.our}</td><td>${i.their}</td><td>${esc(name(i.it))}</td><td>${i.p}</td><td>${i.min} min</td><td>${esc(i.tools)}</td><td>${esc(i.what)}</td><td><span class="tag">${i.src||'SENTINEL'}</span></td><td>${i.st==='Open'?'<span class="dot d-crit"></span>':''}${i.st}</td></tr>`).join('')||'<tr><td colspan="10">No incidents in this period.</td></tr>';
+}
+document.querySelectorAll('#period button').forEach(b=>b.onclick=()=>{days=+b.dataset.d;document.querySelectorAll('#period button').forEach(x=>x.setAttribute('aria-pressed',x===b));render()});
+document.getElementById('clear').onclick=()=>{filt=null;renderLog()};
+document.querySelectorAll('#period button').forEach(b=>{b.style.cssText+=''});
+render();
+document.querySelectorAll('[role=tab]').forEach(b=>b.addEventListener('click',()=>{
+  document.querySelectorAll('[role=tab]').forEach(x=>x.setAttribute('aria-selected',x===b));
+  document.querySelectorAll('[role=tabpanel]').forEach(p=>p.hidden=p.id!=='tab-'+b.dataset.tab);
+}));
+const t=document.getElementById('theme');
+t.addEventListener('click',()=>{const d=document.documentElement.dataset.theme!=='dark';document.documentElement.dataset.theme=d?'dark':'light';t.textContent=d?'Light':'Dark';t.setAttribute('aria-pressed',d)});
+</script>
+</body>
+</html>

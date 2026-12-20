@@ -10,6 +10,32 @@ const ICON_PATHS: Record<string, ReactNode> = {
       <path d="M4.5 8.5V13.5h7V8.5" />
     </>
   ),
+  estate: (
+    <>
+      <circle cx="4" cy="4" r="1.5" />
+      <circle cx="12" cy="4" r="1.5" />
+      <circle cx="8" cy="12" r="1.5" />
+      <path d="M5.2 5.1L7 10.6M10.8 5.1L9 10.6M5.5 4h5" />
+    </>
+  ),
+  actions: (
+    <>
+      <path d="M8 2l5 2v4c0 3.2-2.1 5.3-5 6-2.9-.7-5-2.8-5-6V4l5-2z" />
+      <path d="M5.8 8.2L7.3 9.7l3-3.2" />
+    </>
+  ),
+  infrastructure: (
+    <>
+      <rect x="2.5" y="2.5" width="11" height="4" rx="1" />
+      <rect x="2.5" y="9.5" width="11" height="4" rx="1" />
+      <path d="M5 4.5h1M5 11.5h1" />
+    </>
+  ),
+  tracing: (
+    <>
+      <path d="M4 6h10M7 12h10M10 18h10" />
+    </>
+  ),
   impact: (
     <>
       <circle cx="4" cy="4" r="1.5" />
@@ -182,6 +208,12 @@ const ICON_PATHS: Record<string, ReactNode> = {
     <>
       <rect x="2.5" y="5" width="11" height="8" rx="1.5" />
       <path d="M6 5V3.5h4V5M2.5 8.5h11" />
+    </>
+  ),
+  leadership: (
+    <>
+      <path d="M2.5 13.5h11M4 13.5V9M8 13.5V5M12 13.5V7" />
+      <path d="M3 6.5l4-3 3 2 3.5-3" />
     </>
   ),
   "excel-dashboards": (

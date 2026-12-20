@@ -3,6 +3,7 @@ import { apiFetch } from "../../api/client";
 import { DataTable } from "../../shared/DataTable";
 import { StatTile } from "../../shared/StatTile";
 import { useApi } from "../../shared/useApi";
+import { useRole } from "../../shared/useRole";
 import { ViewFrame } from "../../shared/ViewFrame";
 
 export interface AnomalyItem extends Record<string, unknown> {
@@ -42,6 +43,7 @@ export function AnomaliesView() {
   const [family, setFamily] = useState("");
   const [status, setStatus] = useState<"open" | "all">("open");
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const canVerdict = useRole().atLeast("operator");
   const [verdictBusy, setVerdictBusy] = useState(false);
 
   const qs = new URLSearchParams({ status });
@@ -139,12 +141,16 @@ export function AnomaliesView() {
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
             <h3 style={{ margin: 0, fontSize: 15 }}>What changed?</h3>
             <div style={{ display: "flex", gap: 8 }}>
-              <button type="button" disabled={verdictBusy} onClick={() => void submitVerdict("real")}>
-                Confirm real
-              </button>
-              <button type="button" disabled={verdictBusy} onClick={() => void submitVerdict("not_anomaly")}>
-                Not an anomaly
-              </button>
+              {canVerdict && (
+                <>
+                  <button type="button" disabled={verdictBusy} onClick={() => void submitVerdict("real")}>
+                    Confirm real
+                  </button>
+                  <button type="button" disabled={verdictBusy} onClick={() => void submitVerdict("not_anomaly")}>
+                    Not an anomaly
+                  </button>
+                </>
+              )}
               <button type="button" onClick={() => setSelectedId(null)}>
                 Close
               </button>

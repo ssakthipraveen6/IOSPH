@@ -9,7 +9,16 @@ import zlib
 
 from sentinel.envscope import current_env
 from sentinel.inventory.loader import InventoryStore
-from sentinel.stores.logs import LEVEL_CANONICAL, LEVEL_ORDER, CountRow, LogLine, LogQuery, LogStore, PatternCount
+from sentinel.stores.logs import (
+    LEVEL_CANONICAL,
+    LEVEL_ORDER,
+    CountRow,
+    LogLine,
+    LogQuery,
+    LogStore,
+    PatternCount,
+    body_matches,
+)
 
 _SAMPLE_MESSAGES = [
     ("INFO", "Request completed in 42ms status=200"),
@@ -58,7 +67,6 @@ class DemoLogStore:
                 min_idx = LEVEL_ORDER.index(canon)
 
         comp_filter = set(q.components) if q.components is not None else None
-        text_lower = q.text.lower() if q.text else None
 
         lines: list[LogLine] = []
         for cid, comp in inv.components.items():
@@ -81,7 +89,7 @@ class DemoLogStore:
                 lvl, msg = _SAMPLE_MESSAGES[idx]
                 if LEVEL_ORDER.index(lvl) < min_idx:
                     continue
-                if text_lower and text_lower not in msg.lower():
+                if q.text and not body_matches(msg, q.text):
                     continue
                 lines.append(
                     LogLine(

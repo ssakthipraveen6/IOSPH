@@ -5,10 +5,11 @@ import logging
 from typing import Any, Literal
 import uuid
 
-from sqlalchemy import Text
+from sqlalchemy import Boolean, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from sentinel.alerts.notify import send as default_send
+from sentinel.alerts.routing import recipients_for
 from sentinel.alerts.rules import AlertRule
 from sentinel.db import Base, UtcDateTime
 from sentinel.maintenance import MaintenanceWindow, is_in_maintenance
@@ -59,6 +60,7 @@ class AlertRow(Base):
     acknowledged_by: Mapped[str | None] = mapped_column(Text, nullable=True)
     acknowledged_at: Mapped[datetime | None] = mapped_column(UtcDateTime(), nullable=True)
     escalated_at: Mapped[datetime | None] = mapped_column(UtcDateTime(), nullable=True)
+    noise: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
 
 @dataclass
@@ -85,6 +87,20 @@ def _compare(val: float, op: str, threshold: float) -> bool:
     return val <= threshold
 
 
+
+def _breach(rule: AlertRule, samples: list) -> tuple[bool, float | None]:
+    """A query without a top-level aggregation returns one series per node, controller or
+    mirror, in no set order: the rule breaches when ANY series breaches (Prometheus
+    semantics), and the value shown is the worst breaching one."""
+    if not samples:
+        return False, None
+    breaching = [s.value for s in samples if _compare(s.value, rule.op, rule.threshold)]
+    if breaching:
+        worst = max(breaching) if rule.op in (">", ">=") else min(breaching)
+        return True, worst
+    return False, samples[0].value
+
+
 class AlertEngine:
     """Evaluates alert rules every 60s with pending/resolving/flapping state machine."""
 
@@ -106,6 +122,7 @@ class AlertEngine:
         self._send_fn = send_fn or (lambda alert, recips: default_send(alert, recips, settings=self.settings))
         self._resolving_s = resolving_s
         self.switches = switches
+        self.inventory: Any = None
         self._states: dict[tuple[str, str], _RuleState] = {}
         self._detected_sources: dict[str, set[tuple[str, str]]] = {}
         self.last_unknown_count: int = 0
@@ -148,10 +165,7 @@ class AlertEngine:
         if rule.kind == "absence":
             return (len(samples) == 0), None
 
-        if not samples:
-            return False, None
-        val = samples[0].value
-        return _compare(val, rule.op, rule.threshold), val
+        return _breach(rule, samples)
 
     def _eval_log_rule(self, rule: AlertRule) -> tuple[bool, float | None]:
         """Count log lines matching the rule's text in the last 5 minutes and compare with the threshold."""
@@ -212,12 +226,53 @@ class AlertEngine:
     ) -> bool:
         shared_id = rule.scope.get("shared")
         comp_id = rule.scope.get("component") or rule.scope.get("app") or (f"shared/{shared_id}" if shared_id else "global")
-        key = (rule.id, comp_id)
-        st = self._states.setdefault(key, _RuleState())
-        cond, val = self._eval_rule_condition(rule, firing_ids)
-        if cond is UNKNOWN:
+        if rule.kind in ("composite", "log", "absence"):
+            cond, val = self._eval_rule_condition(rule, firing_ids)
+            if cond is UNKNOWN:
+                return True
+            self._advance(rule, comp_id, cond, val, now, windows)
+            return False
+        try:
+            samples = self.metrics.instant(rule.query)
+        except StoreUnavailable:
             return True
+        # Series from a component in another environment than its app (a staging URL polled by
+        # the prod install, labelled sentinel_component) raise their own alert on that component,
+        # so a staging controller that is down never pages as the prod app.
+        groups: dict[str, list] = {comp_id: []}
+        for smp in samples:
+            groups.setdefault(self._alert_target(rule, smp, comp_id), []).append(smp)
+        for rid, cid in list(self._states):
+            if rid == rule.id:
+                groups.setdefault(cid, [])  # no series this tick: let a firing alert resolve
+        for cid, group in groups.items():
+            cond, val = _breach(rule, group)
+            self._advance(rule, cid, cond, val, now, windows)
+        return False
 
+    def _alert_target(self, rule: AlertRule, smp: Any, default: str) -> str:
+        """The component a series alerts on: its own when it is in another env than its app."""
+        if rule.scope.get("component") or self.inventory is None:
+            return default
+        sc = (getattr(smp, "labels", None) or {}).get("sentinel_component")
+        if not sc:
+            return default
+        comp = getattr(self.inventory, "components", {}).get(sc)
+        app = getattr(self.inventory, "apps", {}).get(sc.split("/", 1)[0])
+        if comp is None or not comp.env:
+            return default
+        return sc if comp.env != (getattr(app, "env", None) if app is not None else None) else default
+
+    def _advance(
+        self,
+        rule: AlertRule,
+        comp_id: str,
+        cond: bool | object,
+        val: float | None,
+        now: datetime,
+        windows: list[MaintenanceWindow],
+    ) -> None:
+        st = self._states.setdefault((rule.id, comp_id), _RuleState())
         in_maint = is_in_maintenance(comp_id, windows)
 
         if st.phase == "ok":
@@ -244,8 +299,7 @@ class AlertEngine:
                 st.phase = "firing"
                 st.resolving_since = None
             else:
-                self._maybe_resolve(st, rule.notify, now, in_maint)
-        return False
+                self._maybe_resolve(st, recipients_for(st.alert, rule, self.inventory) if st.alert else rule.notify, now, in_maint)
 
     def _maybe_resolve(
         self,
@@ -341,9 +395,10 @@ class AlertEngine:
         st.alert = alert
 
         if not in_maint:
+            recips = recipients_for(alert, rule, self.inventory)
             if is_flapping:
                 if not st.flapping_notified:
                     st.flapping_notified = True
-                    self._send_fn(alert, rule.notify)
+                    self._send_fn(alert, recips)
             else:
-                self._send_fn(alert, rule.notify)
+                self._send_fn(alert, recips)

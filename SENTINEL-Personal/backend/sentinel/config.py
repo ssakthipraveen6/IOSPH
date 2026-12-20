@@ -2,6 +2,7 @@ import os
 from pathlib import Path
 from typing import Literal
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_SESSION_SECRET = "dev-session-secret-change-in-production-0000"
@@ -40,6 +41,10 @@ class Settings(BaseSettings):
     agent_ccp_client_key_linux: str = "/etc/sentinel-agent/ccp-client.key"
     agent_ccp_client_cert_windows: str = "C:\\ProgramData\\SENTINEL\\agent\\ccp-client.pem"
     agent_ccp_client_key_windows: str = "C:\\ProgramData\\SENTINEL\\agent\\ccp-client.key"
+    # CA file on agent hosts for that CyberArk call. Empty = the host's own trust store (the
+    # probe uses it for SENTINEL's URL too). Never ca_bundle: that path is on the SENTINEL VMs.
+    agent_ca_bundle_linux: str = ""
+    agent_ca_bundle_windows: str = ""
     ca_bundle: str = ""
     tls_certfile: str = ""
     tls_keyfile: str = ""
@@ -48,6 +53,10 @@ class Settings(BaseSettings):
     log_dir: Path = Path("C:/sentinel/logs")
     inventory_dir: Path = Path("../fixtures/inventory-example")
     excel_dashboards_dir: Path = Path("../fixtures/excel-dashboards-example")
+    excel_max_upload_mb: int = 500
+    excel_max_rows: int = 5_000_000
+    excel_max_sheets: int = 20
+    excel_max_charts: int = 50
     data_dir: Path = Path("data")
     database_url: str = "sqlite:///./sentinel_dev.db"
     # CyberArk name of the PostgreSQL password; empty = password in the URL or cert login.
@@ -115,7 +124,8 @@ class Settings(BaseSettings):
     ldap_bind_password_secret: str = "ldap-monitor-password"
     ldap_base_dn: str = "dc=example,dc=com"
     ldap_upn_suffix: str = "corp.local"
-    directory: Literal["ldap", "fake"] = "ldap"
+    directory: Literal["ldap", "fake", "local"] = "ldap"
+    local_users_file: Path = Path("config/local-users.yaml")
     session_secret: str = DEFAULT_SESSION_SECRET
     # CyberArk name of the cookie-signing key (same value on both VMs, >= 32 chars).
     # When set, it replaces session_secret at start, so no key sits in sentinel.env.
@@ -170,6 +180,10 @@ class Settings(BaseSettings):
     servicenow_user_secret: str = "servicenow-user"
     servicenow_password_secret: str = "servicenow-password"
     internal_assignment_group: str = "sentinel-ops"
+
+    # Leadership view: patch SLA for open CVEs on our tool hosts (days since first seen).
+    cve_sla_critical_days: int = Field(default=15, ge=1, le=365)
+    cve_sla_high_days: int = Field(default=30, ge=1, le=365)
 
     smtp_host: str = ""
     smtp_port: int = 25
@@ -254,5 +268,55 @@ class Settings(BaseSettings):
     chatops_webhook_url_secret: str = "chatops-webhook-url"
     chatops_signing_secret: str = "chatops-signing-secret"
     chatops_channel_by_app: dict[str, str] = {}
+
+    # --- Final Plan A3 settings ---
+    # S3 binary-store check
+    s3_endpoint_url: str = ""
+    s3_region: str = "us-east-1"
+    s3_bucket: str = ""
+    s3_path_style: bool = True
+    s3_secret: str = "s3-readonly"
+    s3_check_interval_s: int = 300
+    # CyberArk PVWA metadata scan
+    cyberark_pvwa_url: str = ""
+    cyberark_pvwa_secret: str = "cyberark-pvwa-readonly"
+    cyberark_expiry_property: str = "FILL-cyberark-expiry-property"
+    # Jenkins polling tuning
+    jenkins_poll_workers: int = 8
+    jenkins_max_controllers_per_poll: int = 50
+    jenkins_tier_patterns: dict[str, str] = {"aps": "aps", "dev": "dev"}
+    jenkins_top_labels: int = 50
+    # Expiry ladder & risk window
+    expiry_ladder_days: list[int] = [90, 60, 30, 15, 7, 1]
+    at_risk_days: int = 14
+    # Cardinality & polling budgets
+    series_budget_per_app: int = 20_000
+    poll_jitter_pct: int = 20
+    budget_pack_per_app: int = 4
+    # Apps whose pack is polled at the same time by the poll_packs job (final plan C3).
+    pack_poll_workers: int = 6
+    budget_winrm: int = 10
+    budget_ssh: int = 10
+    budget_snmp: int = 4
+    budget_url: int = 20
+    # API guardrails & rate limits
+    api_max_range_days: int = 90
+    api_max_points: int = 11_000
+    api_rate_interactive_per_s: int = 20
+    api_rate_heavy_per_s: int = 2
+    # Off only for load tests; on in every real install.
+    api_rate_limit_enabled: bool = True
+    freshness_multiplier: int = 3
+    ui_time_zone: str = "Asia/Kolkata"
+    # Home "Agents online" tile: amber below warn %, red below crit %.
+    ui_agents_warn_pct: int = 95
+    ui_agents_crit_pct: int = 90
+    api_workers: int = 1
+    logs_stored_columns: bool = False
+    map_history_lookback_days: int = 7
+    ai_price_per_1k_tokens: float | None = None
+    admin_requires_sso: bool = False
+    webhook_sources: list[str] = ["jenkins", "argocd", "bitbucket"]
+    self_slo_targets: dict[str, float | str] = {}
 
     ui_max_phase: int = 3

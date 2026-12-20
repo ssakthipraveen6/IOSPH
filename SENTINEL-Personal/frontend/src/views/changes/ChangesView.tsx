@@ -4,6 +4,7 @@ import { DataTable } from "../../shared/DataTable";
 import { useApi } from "../../shared/useApi";
 import { ViewFrame } from "../../shared/ViewFrame";
 import { MaintenanceView } from "../maintenance/MaintenanceView";
+import { labelFor } from "../../shared/labels";
 
 interface TimelineItem extends Record<string, unknown> {
   source: string;
@@ -38,7 +39,7 @@ export function ChangesView() {
           app: null,
           component: String(c.ci ?? ""),
           host: null,
-          summary: `${c.number}: ${c.short_description} (${c.state})`,
+          summary: `${c.number}: ${c.short_description} (${labelFor("change_state", String(c.state ?? ""))})`,
         }))
     : [];
   const timeline = qFilter

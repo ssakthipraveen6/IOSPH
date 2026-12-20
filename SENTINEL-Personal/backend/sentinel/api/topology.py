@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Request
 
 from sentinel.api.cache import cached_view
 from sentinel.auth.roles import Role, SessionUser, require_role
-from sentinel.health.rollup import CODE_TO_STATUS, ComponentState, app_status, apply_switches, mark_stale
+from sentinel.health.rollup import CODE_TO_STATUS, ComponentState, app_status, apply_switches, fetch_down_kinds, mark_stale
 from sentinel.inventory.loader import InventoryStore
 from sentinel.stores.metrics import MetricsClient, StoreUnavailable
 
@@ -35,7 +35,23 @@ _states_cache: "weakref.WeakKeyDictionary[Any, tuple[float, dict[str, ComponentS
 _states_lock = threading.Lock()
 
 
-def _raw_states(metrics: MetricsClient) -> dict[str, ComponentState]:
+def _raw_states(metrics: MetricsClient, at: datetime | None = None) -> dict[str, ComponentState]:
+    if at is not None:
+        raw_hist: dict[str, ComponentState] = {}
+        try:
+            samples = metrics.instant("max by (sentinel_component) (sentinel_component_status)", time=at.timestamp())
+        except TypeError:
+            samples = metrics.instant("max by (sentinel_component) (sentinel_component_status)")
+        for s in samples:
+            cid = s.labels.get("sentinel_component")
+            if cid:
+                raw_hist[cid] = ComponentState(
+                    component_id=cid,
+                    status=_CODE_TO_STATUS.get(int(s.value), "no_data"),
+                    last_seen=s.at,
+                )
+        return fetch_down_kinds(metrics, raw_hist, at=at)
+
     try:
         with _states_lock:
             hit = _states_cache.get(metrics)
@@ -52,6 +68,7 @@ def _raw_states(metrics: MetricsClient) -> dict[str, ComponentState]:
                 status=_CODE_TO_STATUS.get(int(s.value), "no_data"),
                 last_seen=s.at,
             )
+    raw = fetch_down_kinds(metrics, raw)
     try:
         with _states_lock:
             _states_cache[metrics] = (time.monotonic(), raw)

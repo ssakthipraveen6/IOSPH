@@ -58,8 +58,10 @@ class FakeVictoria(MetricWriter):
 
     def instant(self, expr: str) -> list[Sample]:
         m_name = expr.strip()
+        if "tlast_over_time" in m_name:
+            return []  # newest-sample times: everything here is fresh or never seen
         if m_name.startswith("max by"):
-            m_name = "sentinel_component_status"
+            m_name = "sentinel_component_down_kind" if "sentinel_component_down_kind" in m_name else "sentinel_component_status"
         app_filter = None
         m_app = re.search(r'sentinel_app="([^"]+)"', expr)
         if m_app:

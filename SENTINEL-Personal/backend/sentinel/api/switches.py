@@ -17,44 +17,60 @@ router = APIRouter(tags=["switches"])
 
 ALL_VIEW_IDS: tuple[str, ...] = (
     "home",
-    "impact",
-    "correlation",
+    "estate",
     "problems",
+    "correlation",
     "alerts",
-    "approvals",
-    "changes",
-    "incidents",
-    "issues",
-    "ask",
+    "actions",
+    "infrastructure",
     "apps",
     "hosts",
     "databases",
     "kubernetes",
-    "avi-nas",
     "network-edge",
     "storage",
     "health-checks",
     "logs",
+    "anomalies",
+    "tracing",
     "metrics",
-    "dashboards",
-    "excel-dashboards",
-    "versions",
-    "licences",
+    "changes",
     "capacity",
+    "licences",
+    "versions",
+    "security",
     "management",
-    "slos",
+    "leadership",
     "reports",
-    "status",
     "alert-rules",
-    "maintenance",
     "inventory",
-    "features",
     "collectors",
-    "platform-health",
     "readiness",
+    "platform-health",
+    "access-audit",
+    "settings",
+    "status",
+    "avi-nas",
+    "maintenance",
+    "ask",
+)
+
+_LEGACY_VIEW_IDS: tuple[str, ...] = (
+    "impact",
+    "dependencies",
+    "incidents",
+    "issues",
+    "approvals",
+    "fix-actions",
+    "infra-health",
+    "catalog",
     "services",
     "traces",
-    "settings",
+    "dashboards",
+    "scorecard",
+    "slos",
+    "excel-dashboards",
+    "features",
 )
 
 ALL_COLLECTORS: tuple[str, ...] = (
@@ -62,7 +78,7 @@ ALL_COLLECTORS: tuple[str, ...] = (
     "jira", "github", "journeys", "dynatrace",
     "anomaly_slowness", "anomaly_resource", "anomaly_logs", "anomaly_errors", "db_queries",
 )
-ALL_CORRELATION_RULES: tuple[str, ...] = ("default", "recent_change", "vip_vs_local", "shared_nas", "k8s_workload", "k8s_volume_mount", "ldap_shared", "shared_suspect")
+ALL_CORRELATION_RULES: tuple[str, ...] = ("default", "recent_change", "vip_vs_local", "shared_nas", "k8s_workload", "k8s_volume_mount", "ldap_shared", "sso_shared", "shared_suspect")
 
 
 class SwitchUpdate(BaseModel):
@@ -184,7 +200,7 @@ def get_switches_tree(
 def _known_keys(request: Request, kind: str) -> set[str] | None:
     """Every key that exists for ``kind`` (in both environments), or None for an unknown kind."""
     if kind == "view":
-        return set(ALL_VIEW_IDS)
+        return set(ALL_VIEW_IDS) | set(_LEGACY_VIEW_IDS)
     if kind == "collector":
         return set(ALL_COLLECTORS)
     if kind == "job":
@@ -232,6 +248,13 @@ def set_switch(
     if not payload.on and (not payload.reason or not payload.reason.strip()):
         raise HTTPException(status_code=400, detail="reason is required when switching off")
     _check_known(request, kind, key)
+
+    legacy_key: str | None = None
+    if kind == "view":
+        from sentinel.switches import _LEGACY_TO_NEW_VIEW
+        if key in _LEGACY_TO_NEW_VIEW:
+            legacy_key = key
+            key = _LEGACY_TO_NEW_VIEW[key]
 
     # Check the YAML lock against the whole inventory, so the PROD/STG toggle cannot hide it.
     store = request.app.state.inventory_store

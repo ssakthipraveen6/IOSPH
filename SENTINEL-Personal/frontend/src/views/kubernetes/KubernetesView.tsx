@@ -2,7 +2,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { DataTable } from "../../shared/DataTable";
 import { Donut } from "../../shared/Donut";
 import { EmptyState } from "../../shared/EmptyState";
-import { KpiStrip } from "../../shared/KpiStrip";
+import { KpiStrip, KpiStripSkeleton } from "../../shared/KpiStrip";
 import { StatusPill, type HealthStatus } from "../../shared/StatusPill";
 import { useApi } from "../../shared/useApi";
 import { ViewFrame } from "../../shared/ViewFrame";
@@ -36,6 +36,7 @@ export function KubernetesView() {
 
   return (
     <ViewFrame title="Kubernetes" loading={loading && !data} error={error}>
+      {loading && !data && <KpiStripSkeleton count={3} />}
       {clusters.length > 0 && (
         <KpiStrip
           items={[

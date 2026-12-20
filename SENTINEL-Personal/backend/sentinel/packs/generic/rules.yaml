@@ -1,0 +1,10 @@
+- id: generic-pack-down
+  name: Generic HTTP endpoint unreachable
+  kind: threshold
+  query: pack_up
+  op: '<'
+  threshold: 1
+  for_s: 300
+  severity: critical
+  scope:
+    app: generic

@@ -107,7 +107,8 @@ def _close_stale(
 ) -> None:
     cutoff = now - timedelta(minutes=15)
     open_rows = session.scalars(
-        select(AnomalyRow).where(AnomalyRow.ended.is_(None), AnomalyRow.detector.in_(detectors))
+        select(AnomalyRow).where(AnomalyRow.ended.is_(None), AnomalyRow.detector.in_(detectors),
+                                 ~AnomalyRow.id.like("demo-%"))  # stg_demo sample rows stay as seeded
     ).all()
     for row in open_rows:
         if (row.app, row.signal, row.entity, row.detector) not in active_keys and row.last_seen <= cutoff:
@@ -115,11 +116,14 @@ def _close_stale(
 
 
 def _sync_anomaly_alerts(ctx: JobContext, session: Session, inv: Inventory, cfg: AnomalyConfig) -> None:
-    engine = ctx.state.get("alert_engine")
+    engine = getattr(ctx, "alert_engine", None) or ctx.state.get("alert_engine")
     if engine is None:
         return
     min_rank = _CONF_RANK.get(cfg.alert_min_confidence, 2)
-    open_rows = session.scalars(select(AnomalyRow).where(AnomalyRow.ended.is_(None))).all()
+    # stg_demo sample rows (demo-*) never become alerts.
+    open_rows = session.scalars(
+        select(AnomalyRow).where(AnomalyRow.ended.is_(None), ~AnomalyRow.id.like("demo-%"))
+    ).all()
     spec_by_key = {(s.app, s.id): s for s in catalogue(inv, cfg, _ctx_switches(ctx))}
     items: list[DetectedItem] = []
     for row in open_rows:
@@ -396,7 +400,16 @@ def _log_patterns(ctx: JobContext) -> None:
     inv = ctx.inventory_store.current
     cfg = getattr(inv, "anomaly", None) or AnomalyConfig()
 
+    from sqlalchemy import inspect as sa_inspect
+    from sentinel.predict.model_state import LogTemplateStateRow
+
     with Session(ctx.engine) as s:
+        has_state_table = sa_inspect(s.get_bind()).has_table("log_template_state")
+        if has_state_table and not ctx.state.get("pattern_miner_loaded"):
+            saved = s.get(LogTemplateStateRow, "__all__")
+            if saved is not None and saved.state:
+                miner.load_state(saved.state)
+            ctx.state["pattern_miner_loaded"] = True
         for app_id, app in inv.apps.items():
             if not app.enabled or not sw.is_on("app", app_id):
                 continue
@@ -469,6 +482,14 @@ def _log_patterns(ctx: JobContext) -> None:
                         arow = _upsert_anomaly(s, spec, comp_id, finding, conf, ctx.now)
                         samples = [ln.message[:200] for ln in comp_lines[:3]]
                         arow.explain = {**(arow.explain or {}), "samples": samples, "flag": flag}
+        if has_state_table:
+            saved_row = s.get(LogTemplateStateRow, "__all__")
+            blob = miner.dump_state()
+            if saved_row is None:
+                s.add(LogTemplateStateRow(app="__all__", state=blob, saved_at=ctx.now))
+            else:
+                saved_row.state = blob
+                saved_row.saved_at = ctx.now
         _sync_anomaly_alerts(ctx, s, inv, cfg)
         s.commit()
 
@@ -557,7 +578,7 @@ def _slo_burn(ctx: JobContext) -> None:
     if ctx.metrics is None:
         _mark_not_configured(ctx, "slo_burn")
         return
-    engine = ctx.state.get("alert_engine")
+    engine = getattr(ctx, "alert_engine", None) or ctx.state.get("alert_engine")
     if engine is None:
         return
     from sentinel.slo import SLO, burn

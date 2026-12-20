@@ -113,8 +113,17 @@ def reset_tuning(
     session: Session = Depends(get_session),
 ) -> dict[str, Any]:
     now = datetime.now(timezone.utc)
+    before = {"overrides": _load_tuning(session)}
     _save_tuning(session, {}, user.username, now)
-    audit_record(session, actor=user.username, action="anomaly.tuning.reset", target="anomaly_tuning", detail={})
+    audit_record(
+        session,
+        actor=user.username,
+        action="anomaly.tuning.reset",
+        target="anomaly_tuning",
+        detail={},
+        before=before,
+        after={"overrides": {}},
+    )
     session.commit()
     return {"overrides": {}}
 
@@ -237,6 +246,11 @@ def set_verdict(
     if row is None:
         raise HTTPException(status_code=404, detail="Anomaly not found")
     now = datetime.now(timezone.utc)
+    before = {
+        "verdict": row.verdict,
+        "verdict_by": row.verdict_by,
+        "verdict_at": _iso(row.verdict_at),
+    }
     row.verdict = body.verdict
     row.verdict_by = user.username
     row.verdict_at = now
@@ -267,6 +281,13 @@ def set_verdict(
         action="anomaly.verdict",
         target=anomaly_id,
         detail={"verdict": body.verdict, "app": row.app, "signal": row.signal, "z_bump": raised_to},
+        before=before,
+        after={
+            "verdict": row.verdict,
+            "verdict_by": row.verdict_by,
+            "verdict_at": _iso(row.verdict_at),
+            "z_bump": raised_to,
+        },
     )
     session.commit()
     return {"anomaly": _serialize(row), "z_bump": raised_to}

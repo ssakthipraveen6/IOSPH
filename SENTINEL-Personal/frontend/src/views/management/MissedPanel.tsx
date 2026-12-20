@@ -1,6 +1,7 @@
 import { DataTable } from "../../shared/DataTable";
 import { Tile } from "../../shared/Tile";
 import { useApi } from "../../shared/useApi";
+import { formatTime } from "../../shared/time";
 
 interface MissedItem {
   incident: string;
@@ -25,7 +26,7 @@ export function MissedPanel() {
     >
       {(d) => (
         <DataTable
-          rows={d.items.map((i) => ({ ...i, opened: new Date(i.opened_at).toLocaleString(), where: i.component ?? i.ci }))}
+          rows={d.items.map((i) => ({ ...i, opened: formatTime(i.opened_at, "short"), where: i.component ?? i.ci }))}
           columns={[
             { key: "incident", label: "Incident" },
             { key: "opened", label: "Opened" },

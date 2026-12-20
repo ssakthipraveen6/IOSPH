@@ -19,6 +19,7 @@ from sentinel.packs.base import (
     load_log_patterns_yaml,
     load_rules_yaml,
     register_pack,
+    resolve_targets,
     resolve_url_and_auth,
     safe_poll,
 )
@@ -71,25 +72,50 @@ class ArtifactoryPack:
         get_secret: Callable[[str], str],
         breakers: BreakerRegistry | None = None,
     ) -> list[Sample]:
-        base, headers, auth = resolve_url_and_auth(app, get_secret)
+        targets = resolve_targets(app, get_secret)
+        if not targets:
+            return []
+        all_samples: list[Sample] = []
+        for t in targets:
+            if t.role == "xray":
+                def _do_xray(target=t) -> list[Sample]:
+                    now = datetime.now(timezone.utc)
+                    r = http.get(f"{target.url}/xray/api/v1/system/ping", headers=target.headers, auth=target.auth)
+                    up = 1.0 if r.status_code == 200 else 0.0
+                    lab = {"sentinel_app": app.app, "site": target.instance or target.id}
+                    if target.region:
+                        lab["region"] = target.region
+                    return [Sample(lab, up, now, "xray_up")]
 
-        def _do() -> list[Sample]:
-            now = datetime.now(timezone.utc)
-            resp = http.get(f"{base}/artifactory/api/storageinfo", headers=headers, auth=auth)
-            resp.raise_for_status()
-            data = resp.json()
-            summary = data.get("binariesSummary") or {}
-            raw_pct = str(summary.get("binariesCount", "0"))
-            used_pct = _used_pct(data)
-            _ = raw_pct
-            labels = {"sentinel_app": app.app}
-            return [
-                Sample(dict(labels), 1.0, now, "pack_up"),
-                Sample(dict(labels), used_pct, now, "artifactory_storage_used_pct"),
-                *self._replication_samples(base, headers, auth, http, labels, now),
-            ]
+                all_samples.extend(safe_poll(app, t.url, _do_xray, breakers=breakers, target=t))
+                continue
 
-        return safe_poll(app, base, _do, breakers=breakers)
+            def _do(target=t) -> list[Sample]:
+                now = datetime.now(timezone.utc)
+                resp = http.get(f"{target.url}/artifactory/api/storageinfo", headers=target.headers, auth=target.auth)
+                resp.raise_for_status()
+                data = resp.json()
+                summary = data.get("binariesSummary") or {}
+                fs_summary = data.get("fileStoreSummary") or {}
+                storage_type = str(fs_summary.get("storageType") or "unknown")
+                raw_count = str(summary.get("binariesCount", "0")).replace(",", "").strip()
+                try:
+                    bin_count = float(raw_count)
+                except ValueError:
+                    bin_count = 0.0
+                labels = {"sentinel_app": app.app}
+                out = [
+                    Sample(dict(labels), 1.0, now, "pack_up"),
+                    Sample({**labels, "storage_type": storage_type}, 1.0, now, "artifactory_binarystore_type"),
+                    Sample(dict(labels), bin_count, now, "artifactory_binaries_count"),
+                ]
+                if "s3" not in storage_type.lower():
+                    out.append(Sample(dict(labels), _used_pct(data), now, "artifactory_storage_used_pct"))
+                out.extend(self._replication_samples(target.url, target.headers, target.auth, http, labels, now))
+                return out
+
+            all_samples.extend(safe_poll(app, t.url, _do, breakers=breakers, target=t))
+        return all_samples
 
     def _replication_samples(self, base, headers, auth, http: httpx.Client, labels: dict, now: datetime) -> list[Sample]:
         """Lag per replicated repository and target site. Replication problems never fail the main poll."""
@@ -161,10 +187,30 @@ class ArtifactoryPack:
         http: httpx.Client,
         get_secret: Callable[[str], str],
     ) -> list[Member] | None:
-        base, headers, auth = resolve_url_and_auth(app, get_secret)
-        if not base:
+        targets = resolve_targets(app, get_secret)
+        is_xray = "xray" in group.role.lower() or "xray" in group.id.lower()
+        if is_xray:
+            pool = [t for t in targets if t.role == "xray"]
+            if group.region:
+                chosen = next((t for t in pool if t.region == group.region), None)
+            else:
+                chosen = pool[0] if pool else None
+            if chosen is None:
+                return None
+            resp = http.get(f"{chosen.url}/xray/api/v1/system/ping", headers=chosen.headers, auth=chosen.auth)
+            return [Member(name=chosen.instance or chosen.id, state="online" if resp.status_code == 200 else "offline")]
+
+        art_targets = [t for t in targets if t.role != "xray"]
+        chosen = None
+        if group.parent:
+            chosen = next((t for t in art_targets if t.id == group.parent or t.instance == group.parent), None)
+        if chosen is None and group.region:
+            chosen = next((t for t in art_targets if t.region == group.region), None)
+        if chosen is None and not group.region and art_targets:
+            chosen = art_targets[0]
+        if chosen is None:
             return None
-        resp = http.get(f"{base}/artifactory/api/v1/system/nodes", headers=headers, auth=auth)
+        resp = http.get(f"{chosen.url}/artifactory/api/v1/system/nodes", headers=chosen.headers, auth=chosen.auth)
         resp.raise_for_status()
         return [
             Member(

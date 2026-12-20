@@ -11,6 +11,7 @@ shared: [avi-emea, corp-ldap, pg-core, nas-emea]
 components:
   - id: url
     kind: url
+    role: vip                    # the load-balanced address (users' URL)
     name: Nexus IQ Server
     owner_group: secops
     region: emea
@@ -53,6 +54,30 @@ components:
     region: emea
     env: staging
     hosts: ["https://nexusiq-stg.example.internal"]
+
+  # Active/passive nodes behind the Avi pool (one URL per node, not the VIP). Once a node URL is
+  # filled, the VIP URL above (role: vip) is no longer polled as a node.
+  - id: node-primary-url
+    kind: url
+    role: primary
+    name: Nexus IQ node 1
+    owner_group: secops
+    region: emea
+    hosts: ["FILL-https://nexusiq-node1.your-domain:8070"]
+    secret: nexusiq-token
+    admin_port: 8071             # Dropwizard admin port for /healthcheck
+    labels: {avi_member: FILL-nexusiq-node1}   # server name as the Avi pool lists it
+  - id: node-secondary-url
+    kind: url
+    role: secondary
+    name: Nexus IQ node 2
+    owner_group: secops
+    region: emea
+    hosts: ["FILL-https://nexusiq-node2.your-domain:8070"]
+    secret: nexusiq-token
+    admin_port: 8071
+    labels: {avi_member: FILL-nexusiq-node2}
+
 node_groups:
   - id: app-nodes
     name: Nexus IQ Nodes
@@ -72,4 +97,26 @@ node_groups:
     expected_count: 1
     hosts_from: stg-nodes
     discovery: hosts
+    owner_group: secops
+
+# Certificates and keys tracked for expiry (read-only; secret contents are never logged).
+# FILL the host and CyberArk object names; until then they show as "unknown" and
+# `sentinel setup-check` lists them. See docs/guides/inventory.md "Credentials and licences".
+credentials:
+  - id: url-cert
+    kind: certificate
+    expires_from: tls
+    tls_endpoints: ["FILL-nexusiq-host:443"]     # the certificate users see on the app URL
+    owner_group: secops
+  - id: app-cert
+    kind: certificate
+    expires_from: cyberark_file                # .crt stored in CyberArk (PEM in the secret field)
+    safe: FILL-safe                            # empty = SENTINEL_CYBERARK_SAFE
+    object: FILL-nexusiq-cert
+    tls_endpoints: ["FILL-nexusiq-host:443"]     # also flags "served cert differs from the safe"
+    owner_group: secops
+  - id: app-key
+    kind: private_key
+    paired_with: app-cert                      # takes the certificate's date
+    object: FILL-nexusiq-key
     owner_group: secops

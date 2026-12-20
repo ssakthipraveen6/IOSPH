@@ -33,6 +33,15 @@ receivers:
 {% endif %}
         auth:
           authenticator: bearertokenauth
+  # Final plan C3: the gateway's own metrics (queue size, failed sends, refused items)
+  # read from its telemetry port and written to VictoriaMetrics like any other metric.
+  prometheus/self:
+    config:
+      scrape_configs:
+        - job_name: sentinel-gateway
+          scrape_interval: 30s
+          static_configs:
+            - targets: ["127.0.0.1:8888"]
 {% if avi_apps %}
   syslog/avi:
     tcp:
@@ -97,6 +106,29 @@ processors:
 {% for stmt in redact_statements %}
           - '{{ stmt | replace("'", "''") }}'
 {% endfor %}
+{% if redact_statements %}
+          # Final plan C1: mark lines whose body was masked, so the log view can say so.
+          - 'set(attributes["sentinel.redacted"], "true") where IsString(body) and IsMatch(body, "\\*\\*\\*[A-Za-z0-9_.-]+\\*\\*\\*")'
+{% endif %}
+  # Final plan C1: keep when the line was first seen (the ClickHouse table has no
+  # ObservedTimestamp column), so the log view can show lines that arrived late.
+  transform/observed:
+    error_mode: ignore
+    log_statements:
+      - context: log
+        statements:
+          - 'set(attributes["sentinel.observed_time"], observed_time_unix_nano) where attributes["sentinel.observed_time"] == nil and observed_time_unix_nano > 0'
+          - 'set(attributes["sentinel.observed_time"], UnixNano(Now())) where attributes["sentinel.observed_time"] == nil'
+  # Final plan C1: which gateway and site received the line. Logs and traces only:
+  # on metrics a gateway label would split a series whenever an agent fails over.
+  resource/identity:
+    attributes:
+      - key: collector_id
+        value: "{{ collector_id }}"
+        action: insert
+      - key: site
+        value: "{{ site }}"
+        action: insert
   memory_limiter:
     check_interval: 5s
     limit_mib: 512
@@ -135,6 +167,18 @@ processors:
                 sampling_percentage: {{ t.sample_pct }}
 {% endfor %}
 {% endif %}
+  resource/self:
+    attributes:
+      # Becomes the sentinel_role="gateway" label: tells these apart from the agents' own metrics.
+      - key: sentinel.role
+        value: gateway
+        action: upsert
+      - key: site
+        value: "{{ site }}"
+        action: upsert
+      - key: collector_id
+        value: "{{ collector_id }}"
+        action: upsert
 {% for db in databases %}
   resource/db_{{ db.key }}:
     attributes:
@@ -255,6 +299,10 @@ service:
       receivers: [otlp]
       processors: [memory_limiter, batch]
       exporters: [{% for vm in victoria_nodes %}prometheusremotewrite/vm{{ loop.index }}{% if not loop.last %}, {% endif %}{% endfor %}]
+    metrics/self:
+      receivers: [prometheus/self]
+      processors: [memory_limiter, resource/self, batch]
+      exporters: [{% for vm in victoria_nodes %}prometheusremotewrite/vm{{ loop.index }}{% if not loop.last %}, {% endif %}{% endfor %}]
 {% for db in databases %}
     metrics/db_{{ db.key }}:
       receivers: [{{ db.receiver_name }}{% if db.queries["items"] %}, sqlquery/{{ db.key }}{% endif %}]
@@ -263,16 +311,16 @@ service:
 {% endfor %}
     logs:
       receivers: [otlp]
-      processors: [transform/redact, memory_limiter, batch]
+      processors: [transform/redact, transform/observed, resource/identity, memory_limiter, batch]
       exporters: [failover/logs]
 {% for a in avi_apps %}
     logs/avi_{{ a.key }}_errors:
       receivers: [syslog/avi]
-      processors: [memory_limiter, filter/avi_{{ a.key }}_keep, transform/redact, resource/avi_{{ a.key }}, batch]
+      processors: [memory_limiter, filter/avi_{{ a.key }}_keep, transform/redact, transform/observed, resource/avi_{{ a.key }}, resource/identity, batch]
       exporters: [failover/logs]
     logs/avi_{{ a.key }}_sampled:
       receivers: [syslog/avi]
-      processors: [memory_limiter, filter/avi_{{ a.key }}_rest, probabilistic_sampler/avi_{{ a.key }}, transform/redact, resource/avi_{{ a.key }}, batch]
+      processors: [memory_limiter, filter/avi_{{ a.key }}_rest, probabilistic_sampler/avi_{{ a.key }}, transform/redact, transform/observed, resource/avi_{{ a.key }}, resource/identity, batch]
       exporters: [failover/logs]
 {% endfor %}
 {% if trace_apps %}
@@ -282,7 +330,7 @@ service:
       exporters: [spanmetrics, servicegraph]
     traces:
       receivers: [otlp]
-      processors: [memory_limiter, tail_sampling, batch]
+      processors: [memory_limiter, tail_sampling, resource/identity, batch]
       exporters: [failover/traces]
     metrics/traces:
       receivers: [spanmetrics, servicegraph]

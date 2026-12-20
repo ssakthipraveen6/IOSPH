@@ -68,3 +68,28 @@ def test_maintenance_does_not_hide_critical(inv):
     h = app_status("jenkins", states, inv)
     assert h.status == "critical"
     assert h.worst == ["jenkins/db"]
+
+
+def test_unfilled_component_is_left_out_not_no_data():
+    """A FILL-... URL (e.g. a second Nexus IQ node not filled in) does not turn its app red (20 Dec)."""
+    from datetime import datetime, timezone
+
+    from sentinel.health.evaluator import evaluate as evaluate_health
+    from sentinel.inventory.loader import Inventory
+    from sentinel.inventory.models import AppFile, Component
+    from sentinel.stores.metrics import Sample
+
+    ok = Component(id="url", kind="url", name="U", owner_group="o", hosts=["https://iq.corp"])
+    todo = Component(id="node-2", kind="url", name="N2", owner_group="o", hosts=["FILL-https://iq-n2"])
+    app = AppFile(app="iq", name="IQ", owner_group="o", snow_ci="CI", components=[ok, todo])
+    inv = Inventory(apps={"iq": app}, components={"iq/url": ok, "iq/node-2": todo})
+    now = datetime(2026, 12, 20, tzinfo=timezone.utc)
+
+    class M:
+        def instant(self, q, extra_filters=None):
+            return [Sample({"sentinel_component": "iq/url"}, 1.0, now, "url_up")] if "url_up" in q else []
+
+    states = evaluate_health(inv, M(), now)
+    assert states["iq/node-2"].status == "disabled"
+    assert "FILL" in (states["iq/node-2"].reason or "")
+    assert states["iq/url"].status == "healthy"

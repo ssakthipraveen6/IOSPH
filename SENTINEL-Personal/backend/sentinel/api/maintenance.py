@@ -21,6 +21,17 @@ class MaintenanceBody(BaseModel):
     reason: str
 
 
+def _serialize_window(w: MaintenanceWindowRow) -> dict:
+    return {
+        "id": w.id,
+        "scope": w.scope,
+        "start": w.start.isoformat().replace("+00:00", "Z"),
+        "end": w.end.isoformat().replace("+00:00", "Z") if w.end else None,
+        "reason": w.reason,
+        "created_by": w.created_by,
+    }
+
+
 @router.get("")
 def list_windows(
     request: Request,
@@ -37,19 +48,7 @@ def list_windows(
         .order_by(MaintenanceWindowRow.start.desc())
     )
     rows = [w for w in session.scalars(stmt).all() if scope.has_maintenance(w.scope)]
-    return {
-        "windows": [
-            {
-                "id": w.id,
-                "scope": w.scope,
-                "start": w.start.isoformat().replace("+00:00", "Z"),
-                "end": w.end.isoformat().replace("+00:00", "Z") if w.end else None,
-                "reason": w.reason,
-                "created_by": w.created_by,
-            }
-            for w in rows
-        ]
-    }
+    return {"windows": [_serialize_window(w) for w in rows]}
 
 
 @router.post("")
@@ -68,5 +67,13 @@ def create_window(
     )
     session.add(row)
     session.commit()
-    record(session, user.username, "maintenance.create", row.id, {"reason": body.reason})
+    record(
+        session,
+        user.username,
+        "maintenance.create",
+        row.id,
+        {"reason": body.reason},
+        before=None,
+        after=_serialize_window(row),
+    )
     return {"id": row.id}

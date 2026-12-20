@@ -8,7 +8,9 @@ import { StatusPill, type HealthStatus } from "../../shared/StatusPill";
 import { inputStyle } from "../../shared/styles";
 import { countsText, type AppCount } from "../../shared/appCounts";
 import { useApi } from "../../shared/useApi";
+import { useSetSearchParam } from "../../shared/useSearchParam";
 import { ViewFrame } from "../../shared/ViewFrame";
+import { CatalogView } from "../catalog/CatalogView";
 
 interface AppRow extends Record<string, unknown> {
   app: string;
@@ -23,8 +25,34 @@ export function AppsList() {
   const { data, error, loading } = useApi<{ apps?: AppRow[] }>("/api/apps");
   const [filter, setFilter] = useState("");
   const [params] = useSearchParams();
+  const setParam = useSetSearchParam(["apps"]);
   const navigate = useNavigate();
+  const showMode = params.get("show") === "components" ? "components" : "apps";
   const status = params.get("status");
+
+  if (showMode === "components") {
+    return (
+      <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        <div style={{ display: "flex", gap: 6 }}>
+          <button
+            type="button"
+            onClick={() => setParam("show", null)}
+            style={{ padding: "5px 12px", borderRadius: 6, border: "1px solid var(--line)", background: "var(--panel)", color: "var(--text)", cursor: "pointer", fontSize: 12, fontWeight: 600 }}
+          >
+            Apps
+          </button>
+          <button
+            type="button"
+            onClick={() => setParam("show", "components")}
+            style={{ padding: "5px 12px", borderRadius: 6, border: "1px solid var(--brand)", background: "color-mix(in srgb, var(--brand) 14%, transparent)", color: "var(--brand)", cursor: "pointer", fontSize: 12, fontWeight: 700 }}
+          >
+            Components
+          </button>
+        </div>
+        <CatalogView />
+      </div>
+    );
+  }
   const rows = data?.apps ?? [];
   const count = (s: HealthStatus) => rows.filter((r) => r.status === s).length;
   const healthy = count("healthy");
@@ -47,13 +75,31 @@ export function AppsList() {
       loading={loading && !data}
       error={error}
       actions={
-        <input
-          type="search"
-          placeholder="Filter apps…"
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-          style={inputStyle}
-        />
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          <div style={{ display: "inline-flex", gap: 4 }}>
+            <button
+              type="button"
+              onClick={() => setParam("show", null)}
+              style={{ padding: "5px 10px", borderRadius: 6, border: "1px solid var(--brand)", background: "color-mix(in srgb, var(--brand) 14%, transparent)", color: "var(--brand)", cursor: "pointer", fontSize: 12, fontWeight: 700 }}
+            >
+              Apps
+            </button>
+            <button
+              type="button"
+              onClick={() => setParam("show", "components")}
+              style={{ padding: "5px 10px", borderRadius: 6, border: "1px solid var(--line)", background: "var(--panel)", color: "var(--text)", cursor: "pointer", fontSize: 12, fontWeight: 600 }}
+            >
+              Components
+            </button>
+          </div>
+          <input
+            type="search"
+            placeholder="Filter apps…"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            style={inputStyle}
+          />
+        </div>
       }
     >
       {rows.length > 0 && (

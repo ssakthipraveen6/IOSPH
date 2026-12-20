@@ -105,6 +105,58 @@ components:
     depends_on:
       - jenkins/stg-controller
 
+  # Operations Center 1: SENTINEL reads its controllers, then each online controller's agents.
+  - id: oc-01-url
+    kind: url
+    role: operations_center
+    name: Jenkins Operations Center 1
+    owner_group: devops-platform
+    region: emea
+    hosts: ["FILL-https://jenkins-oc-01.your-domain"]
+    secret: jenkins-readonly     # one read-only token for all OCs and controllers
+    labels: {oc: oc-01}
+
+  # Operations Center 2: SENTINEL reads its controllers, then each online controller's agents.
+  - id: oc-02-url
+    kind: url
+    role: operations_center
+    name: Jenkins Operations Center 2
+    owner_group: devops-platform
+    region: apac
+    hosts: ["FILL-https://jenkins-oc-02.your-domain"]
+    secret: jenkins-readonly     # one read-only token for all OCs and controllers
+    labels: {oc: oc-02}
+
+  # Operations Center 3: SENTINEL reads its controllers, then each online controller's agents.
+  - id: oc-03-url
+    kind: url
+    role: operations_center
+    name: Jenkins Operations Center 3
+    owner_group: devops-platform
+    hosts: ["FILL-https://jenkins-oc-03.your-domain"]
+    secret: jenkins-readonly     # one read-only token for all OCs and controllers
+    labels: {oc: oc-03}
+
+  # Operations Center 4: SENTINEL reads its controllers, then each online controller's agents.
+  - id: oc-04-url
+    kind: url
+    role: operations_center
+    name: Jenkins Operations Center 4
+    owner_group: devops-platform
+    hosts: ["FILL-https://jenkins-oc-04.your-domain"]
+    secret: jenkins-readonly     # one read-only token for all OCs and controllers
+    labels: {oc: oc-04}
+
+  # Operations Center 5: SENTINEL reads its controllers, then each online controller's agents.
+  - id: oc-05-url
+    kind: url
+    role: operations_center
+    name: Jenkins Operations Center 5
+    owner_group: devops-platform
+    hosts: ["FILL-https://jenkins-oc-05.your-domain"]
+    secret: jenkins-readonly     # one read-only token for all OCs and controllers
+    labels: {oc: oc-05}
+
 node_groups:
   - id: oc-01
     name: Operations Centre EMEA (oc-01)
@@ -130,7 +182,7 @@ node_groups:
     region: emea
     # Names and status come from the Operations Center API (managed and connected controllers),
     # so they are not listed here. Set expected_count to how many controllers you run.
-    expected_count: 0
+    expected_count: 10
     discovery: pack
     owner_group: devops-platform
   - id: win-build
@@ -142,6 +194,10 @@ node_groups:
     hosts_from: win-build
     discovery: pack
     owner_group: devops-platform
+    probe:
+      # Agent launch script on each agent: the probe reads the controller URL and agent name
+      # (never the -secret), so agents show under their controller even when disconnected.
+      jenkins_agent_files: ["FILL-C:\\jenkins\\agent.bat"]
   - id: linux-docker
     name: Linux Docker Build Agents
     role: build_agent
@@ -151,6 +207,10 @@ node_groups:
     hosts_from: linux-docker
     discovery: pack
     owner_group: devops-platform
+    probe:
+      # Agent launch script on each agent: the probe reads the controller URL and agent name
+      # (never the -secret), so agents show under their controller even when disconnected.
+      jenkins_agent_files: ["FILL-/opt/jenkins/agent.sh"]
   - id: jump
     name: Jenkins Jump Servers
     role: jump_server
@@ -193,3 +253,25 @@ log_rules:
   # - source: /var/log/jenkins/jenkins.log
   #   min_level: WARN
   #   multiline_start: '^\d{4}-\d{2}-\d{2}'
+
+# Certificates and keys tracked for expiry (read-only; secret contents are never logged).
+# FILL the host and CyberArk object names; until then they show as "unknown" and
+# `sentinel setup-check` lists them. See docs/guides/inventory.md "Credentials and licences".
+credentials:
+  - id: url-cert
+    kind: certificate
+    expires_from: tls
+    tls_endpoints: ["FILL-jenkins-host:443"]     # the certificate users see on the app URL
+    owner_group: devops-platform
+  - id: app-cert
+    kind: certificate
+    expires_from: cyberark_file                # .crt stored in CyberArk (PEM in the secret field)
+    safe: FILL-safe                            # empty = SENTINEL_CYBERARK_SAFE
+    object: FILL-jenkins-cert
+    tls_endpoints: ["FILL-jenkins-host:443"]     # also flags "served cert differs from the safe"
+    owner_group: devops-platform
+  - id: app-key
+    kind: private_key
+    paired_with: app-cert                      # takes the certificate's date
+    object: FILL-jenkins-key
+    owner_group: devops-platform

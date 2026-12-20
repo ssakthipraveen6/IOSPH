@@ -18,6 +18,7 @@ def _groups(ctx: JobContext) -> None:
 
     sw = _ctx_switches(ctx)
     samples: list[Sample] = []
+    jenkins_scans: dict[str, object] = {}  # one full agent read per app per run, shared by its groups
     with ctx.make_http() as http:
         for app_id, app in ctx.inventory_store.current.apps.items():
             if not app.enabled or not sw.is_on("app", app_id) or not app.node_groups:
@@ -47,7 +48,24 @@ def _groups(ctx: JobContext) -> None:
                     if group.discovery == "pack":
                         from sentinel.packs.endpoints import group_members as _members
 
+                        jenkins_agents = (app.pack or app_id) == "jenkins" and group.role == "build_agent" \
+                            and group.id not in app.endpoints.members
+                        if jenkins_agents:
+                            from sentinel.packs.jenkins.agents import (
+                                AgentScan, agent_map_samples, file_rows_from_metrics, refresh_scan)
+
+                            scan = jenkins_scans.get(app_id)
+                            if scan is None:
+                                scan = jenkins_scans[app_id] = refresh_scan(app, http, get_secret, ctx.settings)
                         members = _members(pack, app, group, http, get_secret)
+                        if jenkins_agents and members is not None:
+                            hosts = list(group.hosts) or [m.name for m in members]
+                            names = {m.name for m in members}
+                            group_scan = AgentScan(
+                                agents=[a for a in scan.agents if a["agent"] in names],
+                                controller_urls=scan.controller_urls, errors=scan.errors)
+                            samples.extend(agent_map_samples(
+                                app_id, group.id, hosts, group_scan, file_rows_from_metrics(ctx.metrics, app_id), ctx.now))
                     elif group.discovery == "k8s":
                         members = k8s_group_members(group, ctx.metrics)
                     elif group.discovery == "hosts" and ctx.metrics is not None:

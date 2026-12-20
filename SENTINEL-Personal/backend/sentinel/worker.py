@@ -3,6 +3,7 @@ from dataclasses import dataclass, field
 from concurrent.futures import Future, ThreadPoolExecutor, TimeoutError as FuturesTimeout
 from datetime import date, datetime, time as dt_time, timezone
 import logging
+import secrets
 import time
 from typing import Any
 
@@ -160,6 +161,7 @@ def _worker_resources() -> dict[str, Any]:
             connect_timeout=settings.store_connect_timeout_s,
             read_timeout=settings.store_read_timeout_s,
             retry_s=settings.store_node_retry_s,
+            stored_columns=settings.logs_stored_columns,
         ),
     )
     if secret_ok:
@@ -176,8 +178,18 @@ class Scheduler:
         lock: Any,
         ctx_factory: Callable[[], JobContext] | None = None,
         clock: Callable[[], float] | None = None,
+        jitter_pct: float = 0.0,
+        rand: Callable[[], float] | None = None,
     ) -> None:
         self.jobs = jobs
+        # Final plan C3: spread interval jobs so 40 jobs do not all fire on the same tick.
+        # Up to jitter_pct of the interval is ADDED (a job never runs more often than set),
+        # and the first run is delayed by up to the same share. Daily (at_utc), phased
+        # (status -> alerts -> correlate) and every-node jobs keep exact timing.
+        self.jitter_pct = max(0.0, min(float(jitter_pct), 100.0)) / 100.0
+        self._rand = rand or (lambda: secrets.randbelow(1_000_001) / 1_000_000.0)
+        self._gap: dict[str, float] = {}
+        self._first_due: dict[str, float] = {}
         self.lock = lock
         self._ctx_factory = ctx_factory or self._default_ctx
         self._clock = clock or time.monotonic
@@ -194,6 +206,9 @@ class Scheduler:
         self.overruns: dict[str, int] = {j.name: 0 for j in jobs}
         # Seconds the last finished run of each job took (sentinel_job_duration_seconds).
         self.durations: dict[str, float] = {}
+
+    def _jitters(self, job: Job) -> bool:
+        return self.jitter_pct > 0 and job.at_utc is None and job.phase == 0 and not job.every_node
 
     def _run_timed(self, job: Job, ctx: JobContext) -> None:
         started = time.monotonic()
@@ -257,8 +272,15 @@ class Scheduler:
                 self.last_run_date[job.name] = ctx.now.date()
             else:
                 prev = self.last_run.get(job.name)
-                if prev is not None and (now_mono - prev) < job.every_s:
+                jitter = self._jitters(job)
+                if prev is None and jitter:
+                    first = self._first_due.setdefault(job.name, now_mono + job.every_s * self.jitter_pct * self._rand())
+                    if now_mono < first:
+                        continue
+                elif prev is not None and (now_mono - prev) < self._gap.get(job.name, job.every_s):
                     continue
+                if jitter:
+                    self._gap[job.name] = job.every_s * (1.0 + self.jitter_pct * self._rand())
             running = self._inflight.get(job.name)
             if running is not None and not running.done():
                 self.overruns[job.name] = self.overruns.get(job.name, 0) + 1
@@ -361,7 +383,10 @@ def main() -> None:
             record(s, "worker", "secret.fetch", name, {})
 
     configure_secrets(settings, on_audit=_audit_secret)
-    sched = Scheduler(default_jobs(settings), LeaderLock(engine))
+    from sentinel.packs.jenkins.agents import configure as _jenkins_tuning
+
+    _jenkins_tuning(settings)
+    sched = Scheduler(default_jobs(settings), LeaderLock(engine), jitter_pct=settings.poll_jitter_pct)
     while True:
         sched.tick()
         time.sleep(10)

@@ -1,0 +1,43 @@
+- id: bitbucket-mirror-lag-warn
+  name: Bitbucket mirror sync lag high
+  kind: threshold
+  query: bitbucket_mirror_sync_lag_seconds
+  op: '>'
+  threshold: 60
+  for_s: 300
+  severity: warning
+  scope:
+    app: bitbucket
+
+- id: bitbucket-mirror-lag-crit
+  name: Bitbucket mirror sync lag critical
+  kind: threshold
+  query: bitbucket_mirror_sync_lag_seconds
+  op: '>'
+  threshold: 300
+  for_s: 300
+  severity: critical
+  scope:
+    app: bitbucket
+
+- id: bitbucket-mirror-stale
+  name: Bitbucket mirror last seen stale
+  kind: threshold
+  query: bitbucket_mirror_last_seen_seconds
+  op: '>'
+  threshold: 600
+  for_s: 300
+  severity: warning
+  scope:
+    app: bitbucket
+
+- id: bitbucket-mirror-not-synchronized
+  name: Bitbucket mirror not SYNCHRONIZED
+  kind: threshold
+  query: bitbucket_mirror_state
+  op: '<'
+  threshold: 1
+  for_s: 600
+  severity: critical
+  scope:
+    app: bitbucket

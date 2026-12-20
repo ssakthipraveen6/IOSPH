@@ -48,7 +48,8 @@ def test_gateway_has_no_traces_pipeline_until_an_app_turns_tracing_on():
 def test_gateway_traces_pipeline_sampling_and_span_metrics():
     doc = yaml.safe_load(render_gateway_config(_traced_inv(), _settings()))
     pipes = doc["service"]["pipelines"]
-    assert pipes["traces"]["processors"] == ["memory_limiter", "tail_sampling", "batch"]
+    # resource/identity adds the receiving gateway (collector_id, site) to every trace (final plan C1).
+    assert pipes["traces"]["processors"] == ["memory_limiter", "tail_sampling", "resource/identity", "batch"]
     assert pipes["traces/metrics"]["exporters"] == ["spanmetrics", "servicegraph"]
     assert pipes["metrics/traces"]["receivers"] == ["spanmetrics", "servicegraph"]
     assert {"traces/ch1", "traces/ch2"} <= set(pipes)

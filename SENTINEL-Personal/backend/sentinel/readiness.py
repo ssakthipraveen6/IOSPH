@@ -17,7 +17,7 @@ Used by GET /api/readiness, the Data readiness view, empty tiles and ``sentinel 
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 import logging
 import re
@@ -143,8 +143,24 @@ def _component_secrets(kinds: Iterable[str]) -> Callable[[Settings, Inventory], 
     wanted = set(kinds)
 
     def pick(_s: Settings, inv: Inventory) -> list[str]:
-        return sorted({c.secret for c in inv.components.values() if c.kind in wanted and c.secret})
+        return sorted({c.secret for c in inv.components.values() if c.kind in wanted and c.secret and c.enabled})
     return pick
+
+
+def _for_app(inventory: Inventory, app: str | None) -> Inventory:
+    """What one app's row may look at: that app's own components, plus the shared items.
+
+    Without this, a missing secret of any app (even one switched off) was reported on
+    every app's row, e.g. 'aquasec-db-readonly' on SonarQube's "Database receivers".
+    """
+    if app is None:
+        return inventory
+    prefix = f"{app}/"
+    return replace(
+        inventory,
+        apps={a: f for a, f in inventory.apps.items() if a == app},
+        components={cid: c for cid, c in inventory.components.items() if cid.startswith(prefix)},
+    )
 
 
 def _shared_secret(kind: str) -> Callable[[Settings, Inventory], list[str]]:
@@ -158,8 +174,8 @@ def _ldap_config(s: Settings, inv: Inventory, app: str | None = None) -> str | N
 SOURCES: tuple[SourceSpec, ...] = (
     SourceSpec(
         "host_agents", "Host agents (OpenTelemetry collector)",
-        ("home", "console-overview", "infra-health", "catalog", "apps", "hosts", "capacity", "collectors", "impact", "dependencies", "correlation", "problems", "metrics", "anomalies",
-         "dashboards", "alert-rules", "scorecard"),
+        ("home", "infrastructure", "apps", "hosts", "capacity", "collectors", "estate", "correlation", "problems", "metrics", "anomalies",
+         "alert-rules", "management", "leadership"),
         "system_cpu_time(_seconds_total)?|system_cpu_utilization(_ratio)?", 60, ("collector", "otel"), _apps_with_hosts,
         _setting("ingest_vip", "where agents send data"),
         "Roll out the agent to the app's servers (pre-req/02-agent-and-probe/) and open the agent → gateway flow on 4318.",
@@ -177,12 +193,12 @@ SOURCES: tuple[SourceSpec, ...] = (
         "Check the gateway → ClickHouse flow (8443/9440) and the agents' log receivers.",
     ),
     SourceSpec(
-        "url_checks", "URL checks", ("health-checks", "apps", "home", "slos", "status"),
+        "url_checks", "URL checks", ("health-checks", "apps", "home", "management", "leadership", "status"),
         "url_up", 60, None, _apps_with(["url"]), _placeholder_hosts(["url"]),
         "Fill the url component's hosts in the app YAML and open SENTINEL → URL on 443.",
     ),
     SourceSpec(
-        "packs", "App API (pack)", ("apps", "versions", "licences", "management", "jenkins", "excel-dashboards"),
+        "packs", "App API (pack)", ("apps", "versions", "licences", "management", "jenkins", "reports"),
         "pack_up", 300, None, _apps_with_pack, _none,
         "Set the app's API URL and token secret in its YAML (secret: / endpoints:).",
         secrets=_component_secrets(["url", "server"]),
@@ -202,7 +218,7 @@ SOURCES: tuple[SourceSpec, ...] = (
         secrets=lambda s, _i: [x for x in (s.avi_user_secret, s.avi_password_secret) if x],
     ),
     SourceSpec(
-        "avi_members", "Avi pool members (discovered links)", ("inventory", "impact", "correlation"),
+        "avi_members", "Avi pool members (discovered links)", ("inventory", "estate", "correlation"),
         None, 900, ("collector", "avi_members"), _apps_with(["avi_vs"]),
         _setting("avi_url", "Avi Controller URL"),
         "Name the virtual service in the avi_vs component's hosts so pool discovery can find it.",
@@ -224,13 +240,13 @@ SOURCES: tuple[SourceSpec, ...] = (
         per_app=False,
     ),
     SourceSpec(
-        "connections", "Server connections (probe)", ("inventory", "impact", "correlation"),
+        "connections", "Server connections (probe)", ("inventory", "estate", "correlation"),
         None, 300, ("collector", "connections"), _apps_with_hosts, _none,
         "Probe config connections: true (default) and probe → SENTINEL API 443.",
         per_app=False,
     ),
     SourceSpec(
-        "traces", "Application traces", ("services", "traces"),
+        "traces", "Application traces", ("tracing",),
         "traces_span_metrics_calls(_total)?", 60, ("collector", "traces"),
         lambda inv: sorted(
             a for a, app in inv.apps.items()
@@ -247,13 +263,13 @@ SOURCES: tuple[SourceSpec, ...] = (
         "Check the journey's URLs and secrets; open SENTINEL → app 443. The failed step is on Health checks → Journeys.",
     ),
     SourceSpec(
-        "servicenow", "ServiceNow changes and incidents", ("changes", "incidents", "approvals", "correlation", "maintenance"),
+        "servicenow", "ServiceNow changes and incidents", ("changes", "problems", "actions", "correlation", "maintenance", "leadership"),
         None, 300, None, _global, _setting("servicenow_url", "ServiceNow instance"),
         "Set SENTINEL_SERVICENOW_URL and the integration user's secret.", per_app=False,
         secrets=lambda s, _i: [x for x in (s.servicenow_user_secret, s.servicenow_password_secret) if x],
     ),
     SourceSpec(
-        "jira", "Jira open issues", ("issues",),
+        "jira", "Jira open issues", ("problems",),
         "sentinel_issues_sync_jira", 900, ("collector", "jira"),
         lambda inv: sorted(a for a, app in inv.apps.items()
                            if app.enabled and app.issues.jira and (app.issues.jira.project or app.issues.jira.jql)),
@@ -262,7 +278,7 @@ SOURCES: tuple[SourceSpec, ...] = (
         secrets=lambda s, _i: [x for x in (s.jira_token_secret, s.jira_user_secret if s.jira_auth == "basic" else "") if x],
     ),
     SourceSpec(
-        "github", "GitHub open issues", ("issues",),
+        "github", "GitHub open issues", ("problems",),
         "sentinel_issues_sync_github", 900, ("collector", "github"),
         lambda inv: sorted(a for a, app in inv.apps.items() if app.enabled and app.issues.github and app.issues.github.repos),
         _setting("github_api_url", "GitHub API URL"),
@@ -316,6 +332,7 @@ class Evidence:
     jobs_not_configured: set[str] = field(default_factory=set)
     newest_link: dict[str, float] = field(default_factory=dict)  # discovered link source -> unix ts
     log_apps: dict[str, int] | None = None  # app -> lines in the last 30 min; None = store not asked/down
+    log_schema: dict[str, bool] | None = None  # ClickHouseLogStore.schema_status(); None = not a ClickHouse store
     store_down: bool = False
 
 
@@ -373,6 +390,12 @@ def gather_evidence(metrics: Any, session_factory: Any = None, log_store: Any = 
             ev.log_apps = {a: n for a, n in facets.get("app", [])}
         except Exception:
             ev.log_apps = None
+        real = getattr(log_store, "_real", log_store)  # EnvRoutedLogStore wraps the real store
+        if hasattr(real, "schema_status"):
+            try:
+                ev.log_schema = real.schema_status()
+            except Exception:
+                logger.exception("readiness: log table check failed")
     return ev
 
 
@@ -449,7 +472,8 @@ def evaluate(
                 continue
             state, reason, last = _data_state(src, app, evidence, now_ts)
             if state in ("no_data", "stale"):
-                missing = [n for n in src.secrets(settings, inventory) if secret_readable(n, fetch_secret) is False]
+                names = src.secrets(settings, _for_app(inventory, app))
+                missing = [n for n in names if secret_readable(n, fetch_secret) is False]
                 if missing:
                     state, reason = "secret_missing", f"Secret '{missing[0]}' cannot be read from the secret store"
             emit(app, state, reason, last)
@@ -478,6 +502,15 @@ def _data_state(src: SourceSpec, app: str | None, ev: Evidence, now_ts: float) -
         n = ev.log_apps.get(app or "", 0) if app else sum(ev.log_apps.values())
         if n == 0:
             return "no_data", "No log lines in the last 30 minutes", None
+        schema = ev.log_schema
+        if schema and schema.get("enabled") and not (schema.get("columns") and schema.get("rollup")):
+            return (
+                "not_configured",
+                "SENTINEL_LOGS_STORED_COLUMNS is on but the log table additions are missing "
+                "(run infra/pre-req/03-clickhouse-rhel/sql/apply-otel-logs-additions.sh on ch1); "
+                f"log search still works the slower way. {n} log lines in the last 30 minutes",
+                now_ts,
+            )
         return "ok", f"{n} log lines in the last 30 minutes", now_ts
     if ev.store_down:
         return "no_data", "Metrics store (VictoriaMetrics) not reachable", None

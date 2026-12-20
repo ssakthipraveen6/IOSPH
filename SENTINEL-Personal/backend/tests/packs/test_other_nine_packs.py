@@ -105,7 +105,8 @@ def test_aquasec_and_argocd_poll_and_groups():
     samples = aqua_pack.poll(aqua, http, lambda _: "tok")
     assert any(s.name == "pack_up" and s.value == 1.0 for s in samples)
     members = aqua_pack.group_members(aqua, aqua.node_groups[0], http, lambda _: "tok")
-    assert members is not None and members[0].state == "online"
+    # Plan 18b Answer C: Aqua is a single URL with no enforcers; group_members returns None.
+    assert members is None
 
     argo = _app("argocd")
     argo_pack = pack_for("argocd")

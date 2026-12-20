@@ -104,6 +104,12 @@ def get_management(
         if scope.has_component(a.component_id)
     ]
 
+    # Group once (was one pass over every alert per app). App-wide alerts (api_down, url_down)
+    # carry the bare app id as component, so the app is the part before the first "/".
+    alerts_by_app: dict[str, list[AlertRow]] = {}
+    for a in all_alerts:
+        alerts_by_app.setdefault(a.component_id.split("/", 1)[0], []).append(a)
+
     avail_by_app: dict[str, list[float]] = {}
     try:
         for item in scoped_range(metrics, "sentinel_component_status", start, end, 3600, scope):
@@ -122,24 +128,28 @@ def get_management(
     except StoreUnavailable:
         pass
 
-    snow = getattr(request.app.state, "servicenow", None)
+    from sentinel.api.shared_infra import servicenow_client
+
     snow_incidents: list = []
     snow_ritms: list = []
-    if snow is not None:
-        all_cis = [
-            ci
-            for app_file in store.current.apps.values()
-            for ci in [app_file.snow_ci, *(c.snow_ci for c in app_file.components if c.snow_ci)]
-            if ci
-        ]
-        try:
-            snow_incidents = snow.incidents(all_cis, start, end)
-        except Exception:  # noqa: BLE001
-            snow_incidents = []
-        try:
-            snow_ritms = snow.requests(all_cis, start, end)
-        except Exception:  # noqa: BLE001
-            snow_ritms = []
+    # Built from settings when the app has no client of its own (before, this read only
+    # app.state.servicenow, which nothing sets, so ServiceNow tickets never showed here).
+    with servicenow_client(request) as snow:
+        if snow is not None:
+            all_cis = [
+                ci
+                for app_file in store.current.apps.values()
+                for ci in [app_file.snow_ci, *(c.snow_ci for c in app_file.components if c.snow_ci)]
+                if ci
+            ]
+            try:
+                snow_incidents = snow.incidents(all_cis, start, end)
+            except Exception:  # noqa: BLE001
+                snow_incidents = []
+            try:
+                snow_ritms = snow.requests(all_cis, start, end)
+            except Exception:  # noqa: BLE001
+                snow_ritms = []
 
     apps = []
     tickets: list[dict] = []
@@ -155,11 +165,7 @@ def get_management(
         app_snow_incs = [i for i in snow_incidents if i.ci in app_cis]
 
         app_changes = [{"ci": c.ci, "at": c.planned_start} for c in app_chg_rows]
-        app_alerts = [
-            a for a in all_alerts
-            # App-wide alerts (api_down, url_down) carry the bare app id as component.
-            if a.component_id == app_id or a.component_id.startswith(f"{app_id}/")
-        ]
+        app_alerts = alerts_by_app.get(app_id, [])
         app_incidents = [
             {
                 "app": app_id,

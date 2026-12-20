@@ -277,7 +277,7 @@ def infra_console_overview(
                     trend_by_app[a] = [round(p[1], 1) for p in s.points]
             for s in scoped_range(metrics, "jenkins_busy_executors", start, now, 300, scope)[:1]:
                 builds_series = [round(p[1], 1) for p in s.points]
-            for s in scoped_range(metrics, "jenkins_queue_oldest_wait_seconds", start, now, 300, scope)[:1]:
+            for s in scoped_range(metrics, "jenkins_queue_oldest_seconds", start, now, 300, scope)[:1]:
                 wait_series = [round(p[1] / 60.0, 2) for p in s.points]
         except StoreUnavailable:
             pass
@@ -366,11 +366,25 @@ def infra_console_overview(
         {"name": "GitHub / Edge", "sub": "Delivery", "p95": f"{_avg([s.value for s in by_name.get('github_api_latency_ms', [])]) or '—'} ms"},
     ]
 
+    # A golden path in inventory/golden-path.yaml replaces the built-in chain, in its own order.
+    chain_name = None
+    if inv.golden_paths:
+        from sentinel.api.golden_path import golden_path_payload
+
+        first = golden_path_payload(inv, states)["paths"][0]
+        chain_name = first["name"]
+        chain = [
+            {"name": st["name"], "sub": (st["category"] or "app").replace("_", " "), "p95": st["status"].replace("_", " "),
+             "app": st["app"], "status": st["status"]}
+            for st in first["steps"]
+        ]
+
     return {
         "env": env,
         "unavailable": unavailable,
         "kpis": kpis,
         "chain": chain,
+        "chain_name": chain_name,
         "groups": groups_out,
         "chart": {
             "builds": builds_series,

@@ -76,7 +76,27 @@ class MetricWriter:
     def write(self, samples: list[Sample]) -> None:
         if not samples:
             return
-        body = format_prometheus_text(samples)
+        from sentinel.collect.labels import filter_labels
+
+        sanitized: list[Sample] = []
+        dropped_counts: dict[tuple[str, str], int] = {}
+        for s in samples:
+            kept, dropped = filter_labels(s.labels)
+            if dropped:
+                app_lbl = str(kept.get("sentinel_app") or "")
+                for lbl in dropped:
+                    key = (lbl, app_lbl)
+                    dropped_counts[key] = dropped_counts.get(key, 0) + 1
+                sanitized.append(Sample(kept, s.value, s.at, s.name, reason=s.reason))
+            else:
+                sanitized.append(s)
+        if dropped_counts:
+            ref_ts = samples[0].at
+            for (lbl, app_lbl), cnt in dropped_counts.items():
+                sanitized.append(
+                    Sample({"label": lbl, "sentinel_app": app_lbl}, float(cnt), ref_ts, "sentinel_label_dropped_total")
+                )
+        body = format_prometheus_text(sanitized)
         headers = {"Content-Type": "text/plain"}
         if self._token:
             headers["Authorization"] = f"Bearer {self._token}"

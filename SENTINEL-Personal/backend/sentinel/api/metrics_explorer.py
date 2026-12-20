@@ -1,8 +1,10 @@
 from datetime import datetime, timedelta, timezone
+import math
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from sentinel.api.cache import cached_view
+from sentinel.api.guardrails import validate_query_window
 from sentinel.auth.roles import Role, SessionUser, require_role
 from sentinel.envscope import request_scope, scoped_range, series_filter
 from sentinel.stores.metrics import MetricsClient, StoreUnavailable
@@ -42,15 +44,35 @@ def query_metrics(
         raise HTTPException(status_code=400, detail="At most 4 queries are allowed")
     metrics: MetricsClient = request.app.state.metrics
     now = datetime.now(timezone.utc)
-    end = datetime.fromisoformat(to_ts.replace("Z", "+00:00")) if to_ts else now
-    start = datetime.fromisoformat(from_ts.replace("Z", "+00:00")) if from_ts else end - timedelta(hours=1)
+    try:
+        end = datetime.fromisoformat(to_ts.replace("Z", "+00:00")) if to_ts else now
+        start = datetime.fromisoformat(from_ts.replace("Z", "+00:00")) if from_ts else end - timedelta(hours=1)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="from/to must be ISO-8601 times") from None
+    if end.tzinfo is None:
+        end = end.replace(tzinfo=timezone.utc)
+    if start.tzinfo is None:
+        start = start.replace(tzinfo=timezone.utc)
+    # Final plan C4: refuse ranges over api_max_range_days; pick a step that keeps the
+    # answer under api_max_points (at least 60 s, the scrape interval).
+    settings = request.app.state.settings
+    max_points = int(getattr(settings, "api_max_points", 11_000))
+    span_s = (end - start).total_seconds()
+    step = max(60, math.ceil(span_s / max(1, max_points)))
+    try:
+        validate_query_window(
+            start.timestamp(), end.timestamp(), step_s=step,
+            max_range_days=int(getattr(settings, "api_max_range_days", 90)), max_points=max_points,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
 
     scope = request_scope(request)
     results = []
     for expr in q:
         try:
             # Only the series of the environment chosen with the PROD/STG toggle.
-            series = scoped_range(metrics, expr, start, end, 60, scope)
+            series = scoped_range(metrics, expr, start, end, step, scope)
             results.append(
                 {
                     "query": expr,

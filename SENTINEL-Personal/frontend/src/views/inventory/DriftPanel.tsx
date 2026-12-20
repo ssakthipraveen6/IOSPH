@@ -1,4 +1,6 @@
 import { useApi } from "../../shared/useApi";
+import { formatTime } from "../../shared/time";
+import { Skeleton } from "../../shared/Skeleton";
 
 export interface DriftFinding {
   kind: string;
@@ -44,11 +46,11 @@ export function DriftPanel() {
         {data && (
           <>
             {" "}Avi links found: {data.discovery.avi_links}
-            {data.discovery.avi_last_seen ? ` (last ${new Date(data.discovery.avi_last_seen).toLocaleString()})` : " (Avi discovery has not run yet)"}.
+            {data.discovery.avi_last_seen ? ` (last ${formatTime(data.discovery.avi_last_seen, "short")})` : " (Avi discovery has not run yet)"}.
           </>
         )}
       </div>
-      {loading && !data && <div style={{ fontSize: 13 }}>Loading…</div>}
+      {loading && !data && <div aria-busy="true" aria-label="Loading"><Skeleton width="100%" height={60} radius={8} /></div>}
       {error && <div role="alert" style={{ fontSize: 13, color: "var(--crit)" }}>{error}</div>}
       {data && findings.length === 0 && <div role="status" style={{ fontSize: 13, color: "var(--ok)" }}>No drift found.</div>}
       {findings.length > 0 && (

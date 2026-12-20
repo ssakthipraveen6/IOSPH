@@ -22,7 +22,6 @@ router = APIRouter(prefix="/api/hosts", tags=["hosts"])
 # (system.cpu.utilization -> system_cpu_utilization_ratio). Accept both spellings.
 CPU_UTIL = '{__name__=~"system_cpu_utilization(_ratio)?"}'
 MEM_UTIL = '{__name__=~"system_memory_utilization(_ratio)?"}'
-FS_UTIL = '{__name__=~"system_filesystem_utilization(_ratio)?"}'
 NET_IO = '{__name__=~"system_network_io(_bytes_total)?"}'
 
 
@@ -323,17 +322,38 @@ def get_host(
                         )
 
     safe_host = host.replace("\\", "").replace('"', "")
+    hsel = f'host_name="{safe_host}"'
+    # The host page's store calls are independent, so they run at the same time; one slow or
+    # failed query only blanks its own panel. Disks use the same pseudo/read-only file system
+    # filter as health rules and Capacity (tmpfs, squashfs, ISO mounts are always "full").
+    got = gather(
+        {
+            "cores": lambda: metrics.instant(CPU_UTIL.replace("}", f",{hsel}}}")),
+            "overall": lambda: metrics.instant(f"max(cpu_used_pct{{{hsel}}})"),
+            "mem": lambda: metrics.instant(MEM_UTIL.replace("}", f",{hsel}}}")),
+            "disks": lambda: metrics.instant(HOST_FS_UTIL.replace("}", f",{hsel}}}")),
+            "net": lambda: metrics.instant(f"sum(rate({NET_IO.replace('}', f',{hsel}}}')}[5m]))"),
+            "logs": lambda: list(
+                log_store.search(LogQuery(start=now - timedelta(hours=1), end=now, host=host, limit=50))
+            ),
+        }
+    )
+
+    def ok(key: str):
+        value = got.get(key)
+        return None if value is None or isinstance(value, StoreUnavailable) else value
+
     cpu_per_core: list[dict] | None = []
     cpu_pct: float | None = None
     memory: dict = {}
     disks: list[dict] = []
     network: dict = {}
-    try:
-        hsel = f'host_name="{safe_host}"'
-        cores = cpu_busy_by_host_and_core(metrics.instant(CPU_UTIL.replace("}", f",{hsel}}}"))).get(host, {})
+    core_samples = ok("cores")
+    if core_samples is not None:
+        cores = cpu_busy_by_host_and_core(core_samples).get(host, {})
         if list(cores.keys()) == ["all"]:
             cpu_per_core = None
-            overall = metrics.instant(f'max(cpu_used_pct{{{hsel}}})')
+            overall = ok("overall")
             cpu_pct = round(float(overall[0].value), 1) if overall else cores["all"]
         else:
             cpu_per_core = [
@@ -341,29 +361,25 @@ def get_host(
                 for c, v in sorted(cores.items(), key=lambda kv: (len(kv[0]), kv[0]))
             ]
             cpu_pct = round(sum(cores.values()) / len(cores), 1) if cores else None
-        used = mem_used_by_host(metrics.instant(MEM_UTIL.replace("}", f",{hsel}}}"))).get(host)
+    mem_samples = ok("mem")
+    if mem_samples is not None:
+        used = mem_used_by_host(mem_samples).get(host)
         if used is not None:
             memory = {"used_pct": used}
-        for s in metrics.instant(FS_UTIL.replace("}", f",{hsel}}}")):
-            disks.append({"mount": s.labels.get("mountpoint", "/"), "used_pct": round(_pct(s.value), 1)})
-        net_samples = metrics.instant(f"sum(rate({NET_IO.replace('}', f',{hsel}}}')}[5m]))")
-        if net_samples:
-            network = {"bytes_per_sec": round(net_samples[0].value, 1)}
-    except StoreUnavailable:
-        pass
+    for s in ok("disks") or []:
+        disks.append({"mount": s.labels.get("mountpoint", "/"), "used_pct": round(_pct(s.value), 1)})
+    net_samples = ok("net")
+    if net_samples:
+        network = {"bytes_per_sec": round(net_samples[0].value, 1)}
 
-    logs: list[dict] = []
-    try:
-        for line in log_store.search(LogQuery(start=now - timedelta(hours=1), end=now, host=host, limit=50)):
-            logs.append(
-                {
-                    "at": line.at.isoformat().replace("+00:00", "Z"),
-                    "level": line.level,
-                    "message": line.message,
-                }
-            )
-    except StoreUnavailable:
-        pass
+    logs: list[dict] = [
+        {
+            "at": line.at.isoformat().replace("+00:00", "Z"),
+            "level": line.level,
+            "message": line.message,
+        }
+        for line in ok("logs") or []
+    ]
 
     host_cis = {
         ci

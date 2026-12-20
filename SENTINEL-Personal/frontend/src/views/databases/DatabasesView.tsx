@@ -2,7 +2,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { DataTable } from "../../shared/DataTable";
 import { Donut } from "../../shared/Donut";
 import { EntityLink } from "../../shared/EntityLink";
-import { KpiStrip } from "../../shared/KpiStrip";
+import { KpiStrip, KpiStripSkeleton } from "../../shared/KpiStrip";
 import { StatusPill, type HealthStatus } from "../../shared/StatusPill";
 import { useApi } from "../../shared/useApi";
 import { ViewFrame } from "../../shared/ViewFrame";
@@ -27,6 +27,7 @@ export function DatabasesView() {
 
   return (
     <ViewFrame title="Databases" loading={loading && !data} error={error}>
+      {loading && !data && <KpiStripSkeleton count={4} />}
       {rows.length > 0 && (
         <KpiStrip
           items={[

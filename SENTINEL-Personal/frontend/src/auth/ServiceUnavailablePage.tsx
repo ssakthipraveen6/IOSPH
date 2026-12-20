@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { toneVar } from "../shared/status";
 import { getTheme, toggleTheme as switchTheme } from "../shared/theme";
+import { formatTime } from "../shared/time";
 
 interface ServiceUnavailablePageProps {
   onRetry: () => void;
@@ -43,7 +44,7 @@ export function ServiceUnavailablePage({ onRetry, endpoint = "/api/auth/me" }: S
 
   function handleRetry() {
     setSecs(15);
-    setNote(`Probed ${endpoint} at ${new Date().toLocaleTimeString()} — waiting for 200 OK.`);
+    setNote(`Probed ${endpoint} at ${formatTime(new Date(), "time")} — waiting for 200 OK.`);
     onRetry();
   }
 

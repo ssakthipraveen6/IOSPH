@@ -1,3 +1,4 @@
+from pathlib import Path
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -57,8 +58,10 @@ class ActionRunner:
         executors: dict[str, Any],
         clock: Callable[[], datetime] | None = None,
         engine: Engine | None = None,
+        templates_path: "Path | None" = None,
     ) -> None:
         self._inventory_or_store = inventory
+        self.templates_path = templates_path
         self.executors = executors
         self._clock = clock or (lambda: datetime.now(timezone.utc))
         self.engine = engine
@@ -109,6 +112,14 @@ class ActionRunner:
         action = next((f for f in app_file.fix_actions if f.id == action_id), None) if app_file else None
         if action is None:
             raise ActionNotAllowed(f"FixAction '{action_id}' not found in YAML")
+        if action.template:
+            from sentinel.inventory.action_templates import load_action_templates, resolve_fix_action
+
+            templates = load_action_templates(self.templates_path) if self.templates_path is not None else {}
+            try:
+                action = resolve_fix_action(action, templates)
+            except ValueError as exc:
+                raise ActionNotAllowed(str(exc)) from exc
 
         now = self._clock()
         cutoff = now - timedelta(hours=1)
@@ -135,6 +146,11 @@ class ActionRunner:
 
         executor = self.executors.get(action.type)
         if executor is None:
+            if action.type == "jenkins":
+                raise ActionNotAllowed(
+                    "Jenkins is not set up for fix actions: set SENTINEL_JENKINS_URL "
+                    "(and the Jenkins user/token secrets) in sentinel.env, then restart the API."
+                )
             raise ActionNotAllowed(f"No executor for type '{action.type}'")
 
         host = comp.hosts[0] if comp.hosts else cid

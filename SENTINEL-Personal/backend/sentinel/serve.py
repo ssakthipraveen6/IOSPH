@@ -21,6 +21,8 @@ def build_uvicorn_kwargs(settings: Settings, host: str = "0.0.0.0", port: int = 
     if settings.tls_certfile and settings.tls_keyfile:
         kw["ssl_certfile"] = str(settings.tls_certfile)
         kw["ssl_keyfile"] = str(settings.tls_keyfile)
+    if settings.api_workers and settings.api_workers > 1:
+        kw["workers"] = int(settings.api_workers)
     return kw
 
 

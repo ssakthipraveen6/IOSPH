@@ -4,6 +4,7 @@ import { apiFetch } from "../../api/client";
 import { DataTable } from "../../shared/DataTable";
 import { EmptyState } from "../../shared/EmptyState";
 import { readApiError, useApi } from "../../shared/useApi";
+import { useRole } from "../../shared/useRole";
 import { ViewFrame } from "../../shared/ViewFrame";
 import { inputStyle } from "../../shared/styles";
 
@@ -19,6 +20,7 @@ interface DashboardRow extends Record<string, unknown> {
 export function DashboardsView() {
   const { data, error, loading, reload } = useApi<{ dashboards?: DashboardRow[] }>("/api/dashboards");
   const [showNew, setShowNew] = useState(false);
+  const canCreate = useRole().atLeast("operator");
   const [title, setTitle] = useState("");
   const [shared, setShared] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -48,7 +50,7 @@ export function DashboardsView() {
       loading={loading && !data}
       error={error ?? formError}
       actions={
-        <button
+        canCreate && <button
           type="button"
           onClick={() => setShowNew((v) => !v)}
           style={{ padding: "6px 12px", borderRadius: 4, border: "1px solid var(--line)", background: "var(--panel)", color: "var(--text)", cursor: "pointer" }}

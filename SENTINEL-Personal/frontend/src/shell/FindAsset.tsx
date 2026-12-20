@@ -105,13 +105,13 @@ export function FindAsset() {
         onKeyDown={onKey}
         placeholder="Find asset: server, IP, VIP, app, CI or ticket"
         aria-label="Find asset"
-        style={{ width: 340, maxWidth: "calc(100vw - 32px)", padding: "5px 10px", fontSize: 12, border: "1px solid var(--line)", borderRadius: 4, background: "var(--panel)", color: "var(--text)" }}
+        style={{ width: "clamp(160px, 16vw, 240px)", padding: "5px 10px", fontSize: 12, border: "1px solid var(--line)", borderRadius: 4, background: "var(--panel)", color: "var(--text)" }}
       />
       {showList && (
         <ul
           role="listbox"
           aria-label="Matching assets"
-          style={{ position: "absolute", top: "calc(100% + 4px)", right: 0, zIndex: 900, width: "100%", maxHeight: 360, overflowY: "auto", margin: 0, padding: 4, listStyle: "none", background: "var(--panel)", border: "1px solid var(--line)", borderRadius: 6, boxShadow: "0 8px 24px rgba(0,0,0,0.18)" }}
+          style={{ position: "absolute", top: "calc(100% + 4px)", right: 0, zIndex: 900, width: "100%", maxHeight: 360, overflowY: "auto", margin: 0, padding: 4, listStyle: "none", background: "var(--panel-solid, var(--panel))", border: "1px solid var(--line)", borderRadius: 6, boxShadow: "0 8px 24px rgba(0,0,0,0.18)" }}
         >
           {state === "loading" && hits.length === 0 && <li style={{ padding: "8px 10px", fontSize: 12, color: "var(--muted)" }}>Searching…</li>}
           {state === "error" && <li style={{ padding: "8px 10px", fontSize: 12, color: "var(--crit)" }}>Search is not available right now.</li>}

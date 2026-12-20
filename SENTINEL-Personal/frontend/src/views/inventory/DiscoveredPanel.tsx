@@ -1,5 +1,7 @@
 import { useMemo, useState } from "react";
 import { useApi } from "../../shared/useApi";
+import { formatTime } from "../../shared/time";
+import { Skeleton } from "../../shared/Skeleton";
 
 interface MapNode {
   id: string;
@@ -81,7 +83,7 @@ export function DiscoveredPanel() {
           ))}
         </select>
       </div>
-      {loading && !data && <div style={{ fontSize: 13 }}>Loading…</div>}
+      {loading && !data && <div aria-busy="true" aria-label="Loading"><Skeleton width="100%" height={60} radius={8} /></div>}
       {error && <div role="alert" style={{ fontSize: 13, color: "var(--crit)" }}>{error}</div>}
       {data && discovered.length === 0 && (
         <div role="status" style={{ fontSize: 13 }}>
@@ -107,7 +109,7 @@ export function DiscoveredPanel() {
                   <td style={{ ...cell, borderBottomStyle: "dashed" }}>{KIND_LABEL[l.kind] ?? l.kind}</td>
                   <td style={cell}>{nodeCell(l.to)}</td>
                   <td style={cell}>{SOURCE_LABEL[l.source] ?? l.source}</td>
-                  <td style={cell}>{l.last_seen ? new Date(l.last_seen).toLocaleString() : "-"}</td>
+                  <td style={cell}>{l.last_seen ? formatTime(l.last_seen, "short") : "-"}</td>
                 </tr>
               ))}
             </tbody>

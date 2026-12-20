@@ -256,6 +256,146 @@ def get_tuning(
     return {"days": days, **tuning_report(rows, inv.correlation)}
 
 
+@router.get("/by-app/{app_id}")
+@cached_view(15.0)
+def get_correlation_by_app(
+    app_id: str,
+    request: Request,
+    _user: SessionUser = Depends(require_role(Role.viewer)),
+    session: Session = Depends(get_session),
+) -> dict:
+    from sentinel.inventory.links import load_links
+
+    scope = request_scope(request)
+    inv: Inventory = request.app.state.inventory_store.current
+    everything = request.app.state.inventory_store.everything
+    if app_id not in everything.apps:
+        raise HTTPException(status_code=404, detail="Unknown application")
+    if not scope.has_app(app_id):
+        raise HTTPException(status_code=404, detail="Application is in the other environment")
+
+    now = datetime.now(timezone.utc)
+    dep_map = build_dependency_map(inv, load_links(session, now), now=now, max_age_days=inv.correlation.link_max_age_days)
+    open_rows = session.execute(
+        select(ProblemRow).where(ProblemRow.status == "open").order_by(ProblemRow.started_at.desc())
+    ).scalars().all()
+
+    app_file = inv.apps.get(app_id)
+    app_shared = set(getattr(app_file, "shared", []) or []) if app_file else set()
+    app_deps = set(getattr(app_file, "depends_on_apps", []) or []) if app_file else set()
+
+    problems_out: list[dict[str, Any]] = []
+    primary_row: ProblemRow | None = None
+    best_role = "healthy"
+    role_rank = {"root": 3, "affected": 2, "at_risk": 1, "healthy": 0}
+
+    for row in open_rows:
+        if not scope.has_problem(row.root, row.affected_components):
+            continue
+        root_app = row.root.split("/", 1)[0].removeprefix("app:") if ("/" in row.root or row.root.startswith("app:")) else None
+        affected_set = {str(x).removeprefix("app:") for x in (row.affected_apps or [])}
+        at_risk_set = {str(x).removeprefix("app:") for x in (row.at_risk_apps or [])}
+        if row.root == f"app:{app_id}" or row.root.startswith(f"{app_id}/"):
+            role = "root"
+        elif app_id in affected_set:
+            role = "affected"
+        elif (
+            app_id in at_risk_set
+            or (row.root.startswith("shared/") and row.root.removeprefix("shared/") in app_shared)
+            or (root_app and root_app in app_deps)
+        ):
+            role = "at_risk"
+        else:
+            continue
+
+        if role_rank[role] > role_rank[best_role]:
+            best_role = role
+            primary_row = row
+        elif primary_row is None:
+            primary_row = row
+
+        problems_out.append(
+            {
+                "id": row.id,
+                "title": f"{row.root} ({row.layer})",
+                "role": role,
+                "alerts": row.folded_alerts,
+                "apps": list(dict.fromkeys([*(row.affected_apps or []), *(row.at_risk_apps or [])])),
+                "confidence": row.confidence,
+            }
+        )
+
+    linked_apps: list[dict[str, Any]] = []
+    for sh_id in sorted(app_shared):
+        others = sorted(
+            aid for aid, af in inv.apps.items()
+            if aid != app_id and sh_id in (getattr(af, "shared", []) or [])
+        )
+        if others:
+            linked_apps.append({"shared": f"shared/{sh_id}", "apps": others})
+
+    status = "critical" if best_role in ("root", "affected") else ("warning" if best_role == "at_risk" else "healthy")
+    # What makes the app unhealthy right now: its components and hosts in critical or warning.
+    # Shown when there is no problem record, so a critical app never shows an empty page.
+    causes: list[dict[str, Any]] = []
+    from sentinel.api.hosts import _all_host_rows
+    from sentinel.api.topology import app_status, request_states
+    from sentinel.stores.metrics import StoreUnavailable
+    try:
+        live_states = request_states(request, now)
+        for c in (app_file.components if app_file else []):
+            cid = f"{app_id}/{c.id}"
+            cs = str(getattr(live_states.get(cid), "status", "no_data"))
+            if cs in ("critical", "warning"):
+                causes.append({"id": cid, "label": c.name or c.id, "kind": "component", "status": cs})
+        host_rows_fn = getattr(_all_host_rows, "__wrapped__", _all_host_rows)
+        for hr in host_rows_fn(request, _user):
+            hs = hr.get("status")
+            if hr.get("app") == app_id and hs in ("critical", "warning"):
+                causes.append({"id": f"host:{hr.get('host')}", "label": str(hr.get("host")), "kind": "host", "status": hs})
+        if status == "healthy":
+            live_st = app_status(app_id, live_states, inv)
+            if live_st in ("critical", "warning"):
+                status = live_st
+            elif any(c["status"] == "critical" for c in causes):
+                status = "critical"
+            elif causes:
+                status = "warning"
+    except StoreUnavailable:
+        pass
+    causes.sort(key=lambda c: (0 if c["status"] == "critical" else 1, c["kind"], c["id"]))
+
+    from sentinel.alerts.engine import AlertRow
+    open_app_alerts = session.execute(
+        select(AlertRow).where(AlertRow.ended_at.is_(None), AlertRow.component_id.like(f"{app_id}/%"))
+    ).scalars().all()
+    alerts_out = [
+        {
+            "id": a.id,
+            "rule_id": a.rule_id,
+            "component_id": a.component_id,
+            "severity": a.severity,
+            "started_at": _iso(a.started_at),
+            "last_value": a.last_value,
+        }
+        for a in open_app_alerts
+    ]
+
+    return {
+        "app": app_id,
+        "status": status,
+        "role": best_role,
+        "problems": problems_out,
+        "alerts": alerts_out,
+        "causes": causes,
+        "chain": _chain(primary_row, dep_map) if primary_row else None,
+        "timeline": _timeline(primary_row, inv, session) if primary_row else [],
+        "candidates": _candidates(primary_row, dep_map) if primary_row else [],
+        "linked_apps": linked_apps,
+        "generated_at": now.isoformat().replace("+00:00", "Z"),
+    }
+
+
 @router.get("/{problem_id}")
 def get_correlation(
     problem_id: str,

@@ -33,6 +33,7 @@ components:
     hosts: ["https://my-app.example.internal"]
     secret: my-app-token
     depends_on: ["shared/avi-emea"]
+    # freshness_seconds: 300  # optional: max allowed age (seconds) of this component's latest metric before marking it stale
     enabled: true
   # - id: stg-web          # a staging copy inside the same app file
   #   kind: url
@@ -100,6 +101,11 @@ log_rules: []
 #     expires_field: expiresAt          # ISO 8601, epoch seconds/ms, or set date_format
 #     seats_used_field: usedSeats
 #     seats_total_field: totalSeats
+#   # No licence API (e.g. Jenkins/CloudBees, Nexus IQ, Fortify, Performance Center)?
+#   # Give the date from the vendor contract instead (leave path empty):
+#   # licence:
+#   #   product: CloudBees CI
+#   #   expires_at: 2027-03-31
 #   members:
 #     workers:                          # node group id (discovery: pack)
 #       path: /api/agents
@@ -108,3 +114,36 @@ log_rules: []
 #       state_field: status
 #       online_values: [online, idle]
 #       busy_values: [building]
+
+# --- Credentials tracked for expiry (optional) ---
+# Read-only: SENTINEL never logs or stores secret contents. One entry per certificate,
+# key, password or token. The Certificates & licences screen lists them; At risk and
+# Leadership show those ending within 14 days. Setup check names any entry left unfilled.
+# expires_from:
+#   tls           - read the certificate served at tls_endpoints (host:port)
+#   cyberark_file - CCP reads the certificate object (PEM in the secret field); certificates only
+#   cyberark      - PVWA account properties (read-only user, password never retrieved);
+#                   property name = expiry_property or SENTINEL_CYBERARK_EXPIRY_PROPERTY
+#   manual        - expires_at date in this file
+# credentials:
+#   - id: web-cert
+#     kind: certificate                 # certificate | private_key | keystore | password | ssh_key | api_token
+#     expires_from: cyberark_file
+#     safe: FILL-safe                   # empty = SENTINEL_CYBERARK_SAFE
+#     object: FILL-cyberark-object
+#     tls_endpoints: [FILL-host:443]    # optional: also flags "served cert differs from the safe"
+#     used_by: [artifactory]            # other apps that break when it expires
+#     owner_group: devops-platform
+#   - id: web-key
+#     kind: private_key
+#     expires_from: cyberark
+#     object: FILL-cyberark-object
+#     paired_with: web-cert             # takes the certificate's date
+#   - id: svc-account
+#     kind: password
+#     expires_from: cyberark
+#     object: FILL-cyberark-object
+#   - id: vendor-token
+#     kind: api_token
+#     expires_from: manual
+#     expires_at: 2027-06-30

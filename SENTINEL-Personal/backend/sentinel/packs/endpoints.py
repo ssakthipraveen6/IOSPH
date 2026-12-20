@@ -71,9 +71,22 @@ def endpoint_version(app: AppFile, http: httpx.Client, get_secret: Callable[[str
 
 def endpoint_licence(app: AppFile, ep: LicenceEndpoint, http: httpx.Client, get_secret: Callable[[str], str],
                      now: datetime | None = None) -> LicenceInfo:
+    now = now or datetime.now(timezone.utc)
+    if ep.expires_at is not None and not ep.path:
+        from sentinel.setup_check import is_placeholder
+
+        if is_placeholder(str(ep.expires_at)):
+            raise EndpointError(f"manual licence date for '{app.app}' is still a placeholder")
+        expires = _parse_date(ep.expires_at, ep.date_format)
+        return LicenceInfo(
+            product=ep.product or app.name,
+            days_left=max(0, int((expires - now).total_seconds() // 86400)),
+            seats_used=0,
+            seats_total=0,
+            expires_at=expires,
+        )
     data = _get_json(app, ep.path, http, get_secret)
     expires = _parse_date(dig(data, ep.expires_field), ep.date_format)
-    now = now or datetime.now(timezone.utc)
     return LicenceInfo(
         product=ep.product or app.name,
         days_left=max(0, int((expires - now).total_seconds() // 86400)),

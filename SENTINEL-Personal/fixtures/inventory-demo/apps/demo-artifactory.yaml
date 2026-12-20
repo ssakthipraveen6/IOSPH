@@ -9,6 +9,8 @@ pack: artifactory
 env: stg_demo
 regions: [emea, apac]
 enabled: true
+golden_path: true
+runbook: "https://runbooks.example.invalid/demo-artifactory"
 shared: [demo-nas-emea, demo-k8s-build, demo-pg-core]
 
 components:

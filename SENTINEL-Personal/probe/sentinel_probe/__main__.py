@@ -23,12 +23,17 @@ import time
 from typing import Any, Callable
 
 from sentinel_probe import __version__
+from sentinel_probe.checks.cert_store import check_cert_paths
 from sentinel_probe.checks.connections import collect_connections
 from sentinel_probe.checks.handles import check_handles
+from sentinel_probe.checks.host_depth import check_boot_time, check_tcp_retrans
+from sentinel_probe.checks.jenkins_agent import check_jenkins_agent_files
 from sentinel_probe.checks.localhost import check_localhost
 from sentinel_probe.checks.nas import check_nas
 from sentinel_probe.checks.ntp import check_ntp
 from sentinel_probe.checks.packages import build_cyclonedx_sbom, collect_packages, os_info
+from sentinel_probe.checks.paths import check_path
+from sentinel_probe.checks.services import check_services
 from sentinel_probe.checks.tcp import check_tcp
 from sentinel_probe.checks.watch import scan_watched_files
 from sentinel_probe.config import ProbeConfig
@@ -85,6 +90,61 @@ def run_once(cfg: ProbeConfig) -> None:
     points.extend(run_with_timeout("ntp", lambda: check_ntp(cfg.ntp_server), t))
     points.extend(run_with_timeout("handles", check_handles, t))
     points.extend(run_with_timeout("tcp", check_tcp, t))
+    points.extend(run_with_timeout("boot_time", check_boot_time, t))
+    points.extend(run_with_timeout("tcp_retrans", check_tcp_retrans, t))
+    if cfg.paths:
+        def _check_paths() -> list[dict[str, Any]]:
+            out: list[dict[str, Any]] = []
+            for p in cfg.paths:
+                host = str(p.get("host") or "")
+                port = int(p.get("port") or 0)
+                if not host or port <= 0:
+                    continue
+                expect = str(p.get("expect") or "open")
+                tls = bool(p.get("tls", False))
+                res = check_path(host, port, expect=expect, tls=tls)
+                pid = str(p.get("id") or f"{host}:{port}")
+                lbl = {"path": pid, "from_host": cfg.host, "to": f"{host}:{port}", "expect": expect}
+                out.append({"name": "probe_path_up", "value": 1.0 if res.get("ok") else 0.0, "labels": lbl})
+                if res.get("dns_ms") is not None:
+                    out.append({"name": "probe_path_dns_ms", "value": float(res["dns_ms"]), "labels": lbl})
+                if res.get("connect_ms") is not None:
+                    out.append({"name": "probe_path_connect_ms", "value": float(res["connect_ms"]), "labels": lbl})
+                if res.get("tls_ms") is not None:
+                    out.append({"name": "probe_path_tls_ms", "value": float(res["tls_ms"]), "labels": lbl})
+                if res.get("cert_days_left") is not None:
+                    out.append({"name": "probe_path_cert_days_left", "value": float(res["cert_days_left"]), "labels": lbl})
+            return out
+
+        points.extend(run_with_timeout("paths", _check_paths, t))
+    if cfg.services:
+        def _check_svcs() -> list[dict[str, Any]]:
+            return [
+                {"name": "probe_service_up", "value": float(r["up"]), "labels": {"service": str(r["service"]), "state": str(r["state"])}}
+                for r in check_services(cfg.services)
+            ]
+
+        points.extend(run_with_timeout("services", _check_svcs, t))
+    if cfg.cert_paths:
+        def _check_certs() -> list[dict[str, Any]]:
+            return [
+                {"name": "probe_cert_days_left", "value": float(r["days_left"]), "labels": {"path": str(r["path"])}}
+                for r in check_cert_paths(cfg.cert_paths)
+            ]
+
+        points.extend(run_with_timeout("cert_paths", _check_certs, t))
+    if cfg.jenkins_agent_files:
+        def _check_jk_agents() -> list[dict[str, Any]]:
+            out: list[dict[str, Any]] = []
+            for r in check_jenkins_agent_files(cfg.jenkins_agent_files):
+                out.append({
+                    "name": "sentinel_probe_jenkins_agent_file_ok",
+                    "value": float(r.get("file_ok", 0)),
+                    "labels": {"path": str(r.get("path", "")), "controller_url": str(r.get("controller_url", "")), "agent": str(r.get("agent", ""))},
+                })
+            return out
+
+        points.extend(run_with_timeout("jenkins_agent_files", _check_jk_agents, t))
 
     events: list[dict] = []
     if cfg.watch_paths:

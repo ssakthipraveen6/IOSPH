@@ -8,3 +8,53 @@
   severity: warning
   scope:
     app: jenkins
+- id: jnk-controller-down
+  name: Jenkins controller down
+  kind: threshold
+  query: jenkins_controller_up
+  op: '<'
+  threshold: 1
+  for_s: 120
+  severity: critical
+  scope:
+    app: jenkins
+- id: jnk-queue-oldest-warn
+  name: Jenkins queue wait over 15m
+  kind: threshold
+  query: jenkins_queue_oldest_seconds
+  op: '>'
+  threshold: 900
+  for_s: 300
+  severity: warning
+  scope:
+    app: jenkins
+- id: jnk-queue-oldest-crit
+  name: Jenkins queue wait over 30m
+  kind: threshold
+  query: jenkins_queue_oldest_seconds
+  op: '>'
+  threshold: 1800
+  for_s: 300
+  severity: critical
+  scope:
+    app: jenkins
+- id: jnk-label-starvation
+  name: Jenkins label queue starvation
+  kind: threshold
+  query: jenkins_queue_by_label
+  op: '>'
+  threshold: 10
+  for_s: 600
+  severity: warning
+  scope:
+    app: jenkins
+- id: jnk-executors-busy
+  name: Jenkins executors above 90% busy
+  kind: threshold
+  query: jenkins_executors_busy_pct
+  op: '>'
+  threshold: 90
+  for_s: 900
+  severity: warning
+  scope:
+    app: jenkins

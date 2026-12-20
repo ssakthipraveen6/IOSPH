@@ -1,9 +1,12 @@
 import hashlib
+import logging
 from pathlib import Path
 from jinja2 import Environment, FileSystemLoader
 
 from sentinel.config import Settings
 from sentinel.inventory.loader import Inventory
+
+log = logging.getLogger(__name__)
 
 
 class UnknownHost(KeyError):
@@ -43,6 +46,8 @@ def render_probe_config(
     # checks run (heartbeat, NTP, handles, TCP, packages).
     from sentinel.inventory.models import ProbeConfig
 
+    from sentinel.setup_check import is_placeholder
+
     probe = comp.probe or ProbeConfig()
     payload = {
         "host": host,
@@ -59,6 +64,12 @@ def render_probe_config(
         "connections": probe.connections,
         "connections_url": f"{settings.public_url.rstrip('/')}/api/ingest/connections" if settings.public_url else None,
         "ignore_ports": list(probe.ignore_ports),
+        # Jenkins agent launch scripts the probe reads for controller URL + agent name (never -secret).
+        "jenkins_agent_files": [p for p in probe.jenkins_agent_files if p and not is_placeholder(p)],
+        # Final plan D3: services that must be running on this host.
+        "services": [s for s in probe.services if s and not is_placeholder(s)],
+        # Final plan D1: network paths from this host's group (first 3 hosts of the group only).
+        "paths": _probe_paths(host, app_file, comp, inventory, settings),
         "ntp_server": settings.ntp_server or None,
         "ccp_url": settings.ccp_url or None,
         "ccp_app_id": settings.agent_ccp_app_id or None,
@@ -66,9 +77,20 @@ def render_probe_config(
         "ccp_object": settings.agent_ccp_object or None,
         "ccp_client_cert": (settings.agent_ccp_client_cert_windows if os_family == "windows" else settings.agent_ccp_client_cert_linux) if settings.ccp_url else None,
         "ccp_client_key": (settings.agent_ccp_client_key_windows if os_family == "windows" else settings.agent_ccp_client_key_linux) if settings.ccp_url else None,
-        "ca_bundle": settings.ca_bundle or None,
+        "ca_bundle": (settings.agent_ca_bundle_windows if os_family == "windows" else settings.agent_ca_bundle_linux) or None,
     }
     return json.dumps(payload, indent=2)
+
+
+def _probe_paths(host: str, app_file, comp, inventory: Inventory, settings: Settings) -> list[dict]:
+    from sentinel.inventory.paths import derive_paths, load_manual_paths, probe_paths_for_host
+
+    try:
+        manual = load_manual_paths(getattr(settings, "inventory_dir", None))
+    except Exception as exc:  # noqa: BLE001 - a broken connectivity.yaml must not stop the agent config
+        log.warning("connectivity.yaml ignored (derived paths still used): %s", exc)
+        manual = []
+    return probe_paths_for_host(host, f"{app_file.app}/{comp.id}", list(comp.hosts), derive_paths(inventory, manual))
 
 
 DEFAULT_MULTILINE_START = r"^(\d{4}-\d{2}-\d{2}|\[\d{4}-\d{2}-\d{2}|\d{2}:\d{2}:\d{2})"

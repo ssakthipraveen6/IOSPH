@@ -14,32 +14,23 @@ export const NAV: NavGroup[] = [
   {
     group: "Overview",
     items: [
-      { id: "favorites", label: "Favorites", phase: 1 },
       { id: "home", label: "Home", phase: 1 },
-      { id: "console-overview", label: "Console overview", phase: 1 },
-      { id: "status", label: "Status page", phase: 3 },
-      { id: "impact", label: "Impact map", phase: 2 },
-      { id: "dependencies", label: "Dependencies", phase: 2 },
+      { id: "estate", label: "Estate map", phase: 2 },
     ],
   },
   {
     group: "Respond",
     items: [
       { id: "problems", label: "Problems", phase: 2 },
-      { id: "correlation", label: "Correlation", phase: 2 },
+      { id: "correlation", label: "Correlation by app", phase: 2 },
       { id: "alerts", label: "Alerts & on-call", phase: 2 },
-      { id: "approvals", label: "Approvals", phase: 2 },
-      { id: "fix-actions", label: "Fix actions", phase: 2 },
-      { id: "incidents", label: "Incidents", phase: 3 },
-      { id: "issues", label: "Open issues", phase: 2 },
-      { id: "ask", label: "Ask SENTINEL", phase: 3 },
+      { id: "actions", label: "Actions & approvals", phase: 2 },
     ],
   },
   {
     group: "Observe",
     items: [
-      { id: "infra-health", label: "Infra health", phase: 1 },
-      { id: "catalog", label: "All apps & components", phase: 1 },
+      { id: "infrastructure", label: "Infrastructure", phase: 1 },
       { id: "apps", label: "Applications", phase: 1 },
       { id: "hosts", label: "Hosts", phase: 1 },
       { id: "databases", label: "Databases", phase: 1 },
@@ -54,10 +45,8 @@ export const NAV: NavGroup[] = [
     items: [
       { id: "logs", label: "Logs", phase: 1 },
       { id: "anomalies", label: "Anomalies", phase: 2 },
-      { id: "services", label: "Services", phase: 2 },
-      { id: "traces", label: "Traces", phase: 2 },
-      { id: "metrics", label: "Metrics explorer", phase: 2 },
-      { id: "dashboards", label: "Dashboards", phase: 3 },
+      { id: "tracing", label: "Tracing", phase: 2 },
+      { id: "metrics", label: "Metrics & dashboards", phase: 2 },
     ],
   },
   {
@@ -74,10 +63,8 @@ export const NAV: NavGroup[] = [
     group: "Report",
     items: [
       { id: "management", label: "Management summary", phase: 3 },
-      { id: "scorecard", label: "Scorecard", phase: 3 },
-      { id: "excel-dashboards", label: "App dashboards", phase: 3 },
-      { id: "slos", label: "SLOs", phase: 3 },
-      { id: "reports", label: "Scheduled reports", phase: 3 },
+      { id: "leadership", label: "Leadership", phase: 3 },
+      { id: "reports", label: "Reports & exports", phase: 3 },
     ],
   },
   {
@@ -85,7 +72,6 @@ export const NAV: NavGroup[] = [
     items: [
       { id: "alert-rules", label: "Alert rules", phase: 1, minRole: "admin" },
       { id: "inventory", label: "Inventory", phase: 1, minRole: "admin" },
-      { id: "features", label: "Features", phase: 1, minRole: "admin" },
       { id: "collectors", label: "Collectors & agents", phase: 1, minRole: "admin" },
       { id: "readiness", label: "Data readiness", phase: 1 },
       { id: "platform-health", label: "Platform health", phase: 1 },
@@ -97,6 +83,26 @@ export const NAV: NavGroup[] = [
 
 export const ALL_NAV_IDS = new Set([
   ...NAV.flatMap((g) => g.items.map((i) => i.id)),
+  // Legacy / redirected IDs kept routable so bookmarks and old off-switches work
+  "favorites",
+  "console-overview",
+  "status",
+  "impact",
+  "dependencies",
+  "incidents",
+  "issues",
+  "fix-actions",
+  "approvals",
+  "catalog",
+  "infra-health",
+  "services",
+  "traces",
+  "dashboards",
+  "scorecard",
+  "slos",
+  "excel-dashboards",
+  "features",
+  "ask",
   "avi-nas",
   "maintenance",
 ]);

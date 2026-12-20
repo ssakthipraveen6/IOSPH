@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from sentinel.auth.ldap import DirectoryUser
 from sentinel.config import Settings
-from sentinel.correlate.rootcause import rank
+from sentinel.correlate.rootcause import RankedCause, build_diagnosis_evidence, rank
 from sentinel.db import Base
 from sentinel.inventory.depmap import build_dependency_map
 from sentinel.inventory.loader import InventoryStore
@@ -133,3 +133,48 @@ def test_anomalies_api_explain_verdict_tuning_and_change_impact(tmp_path):
     imp = c.get("/api/changes/DEMO-CHG-900/impact").json()
     assert imp["number"] == "DEMO-CHG-900"
     assert "before" in imp and "after" in imp
+
+
+def test_build_diagnosis_evidence_confidence_levels_and_gaps():
+    now = datetime(2026, 12, 5, 12, 0, tzinfo=timezone.utc)
+
+    # None candidate -> low confidence with data gap
+    empty = build_diagnosis_evidence(None, deps_normal=("db-01",), deps_unknown=("nas-01",))
+    assert empty["confidence"] == "low"
+    assert empty["evidence"] == []
+    assert any("db-01" in x for x in empty["counter_evidence"])
+    assert any("nas-01" in x for x in empty["data_gaps"])
+    assert any("No anomalous candidate" in x for x in empty["data_gaps"])
+
+    # High confidence: evidence + 2 signals + change + score >= 5.0
+    high_cand = RankedCause(
+        node="host:ctl-01",
+        score=7.5,
+        first_anomaly_at=now - timedelta(minutes=8),
+        signals=["host.cpu", "host.disk_busy"],
+        change="CHG-123",
+        evidence="host.cpu on ctl-01 started 11:52, 8 min before app near change CHG-123",
+    )
+    high = build_diagnosis_evidence(high_cand, deps_normal=("vip-01",))
+    assert high["confidence"] == "high"
+    assert len(high["evidence"]) == 3
+    assert any("CHG-123" in x for x in high["evidence"])
+    assert any("vip-01" in x for x in high["counter_evidence"])
+    assert high["data_gaps"] == []
+
+    # Medium confidence: single signal + evidence + low score, no change
+    med_cand = RankedCause(
+        node="host:ctl-02",
+        score=2.5,
+        first_anomaly_at=now - timedelta(minutes=2),
+        signals=["host.cpu"],
+        change=None,
+        evidence="host.cpu on ctl-02 at 11:58 (score 5.0)",
+    )
+    med = build_diagnosis_evidence(med_cand)
+    assert med["confidence"] == "medium"
+
+    # Unknown deps degrade confidence from medium -> low
+    degraded = build_diagnosis_evidence(med_cand, deps_unknown=("nas-01", "avi-01"))
+    assert degraded["confidence"] == "low"
+    assert len(degraded["data_gaps"]) == 2

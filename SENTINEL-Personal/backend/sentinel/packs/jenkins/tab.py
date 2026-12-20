@@ -145,9 +145,39 @@ def fetch_jenkins_ops(
                 jump_servers.append({"host": r.host, "state": r.state, "agent_version": r.agent_version})
 
     return {
+        "agent_map": agent_map(metrics, app.app),
         "controllers": controllers_out,
         "build_clusters": build_clusters,
         "offline_agents": offline_agents,
         "jump_servers": jump_servers,
         "queue": queue_items[:20],
     }
+
+
+_AGENT_ORDER = {"mismatch": 0, "unassigned": 1, "configured_not_connected": 2, "offline": 3}
+
+
+def agent_map(metrics: MetricsClient | None, app_id: str, limit: int = 500) -> dict[str, Any]:
+    """Agent host -> controller/OC from the node-group job (series jenkins_agent_assignment).
+
+    Problems first (one host on two controllers, no controller at all, configured in agent.bat
+    but not connected, offline). ``by_controller`` counts every host per controller and state."""
+    if metrics is None:
+        return {"rows": [], "by_controller": [], "total": 0, "state": "no_data"}
+    try:
+        samples = [s for s in metrics.instant("jenkins_agent_assignment") if s.labels.get("sentinel_app") == app_id]
+    except StoreUnavailable:
+        return {"rows": [], "by_controller": [], "total": 0, "state": "unavailable"}
+    rows = [{k: s.labels.get(k, "") for k in ("agent_host", "group", "controller", "oc", "tier", "source", "state")}
+            for s in samples]
+    rows.sort(key=lambda r: (_AGENT_ORDER.get(r["state"], 9), r["controller"], r["agent_host"]))
+    counts: dict[tuple[str, str], dict[str, Any]] = {}
+    for r in rows:
+        key = (r["controller"] or "unassigned", r["oc"])
+        c = counts.setdefault(key, {"controller": key[0], "oc": key[1], "tier": r["tier"], "hosts": 0, "problems": 0})
+        c["hosts"] += 1
+        if r["state"] in _AGENT_ORDER:
+            c["problems"] += 1
+    by_ctl = sorted(counts.values(), key=lambda c: (-c["problems"], c["controller"]))
+    return {"rows": rows[:limit], "by_controller": by_ctl, "total": len(rows),
+            "state": "ok" if rows else "no_data"}

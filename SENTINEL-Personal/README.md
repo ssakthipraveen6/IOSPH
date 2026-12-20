@@ -28,12 +28,12 @@ SENTINEL collects its own data with collectors that you install. Splunk, Dynatra
 |---|---|---|
 | Web UI | React 18, TypeScript, Vite 8, React Router 7, uPlot charts | Fast single-page app; uPlot draws large time series cheaply |
 | API | Python 3.12, FastAPI, Uvicorn, Pydantic 2 | Typed request and response models, automatic validation |
-| Background worker | Python job runner (`backend/sentinel/worker.py`) | Polls, checks, alerting, correlation, reports, backups (24 jobs) |
+| Background worker | Python job runner (`backend/sentinel/worker.py`) | Polls, checks, alerting, correlation, reports, backups, daily audit export (`audit_export` 00:45 UTC) |
 | App database | PostgreSQL 16, SQLAlchemy 2, Alembic migrations | Settings, alerts, problems, approvals, audit log, dashboards |
 | Metrics store | VictoriaMetrics, two nodes (one per site) | Prometheus-compatible, small footprint, runs on Windows |
 | Log store | ClickHouse, two RHEL 9 nodes plus Keeper | About 50 GB of logs a day, 30 days searchable; ClickHouse has no Windows build |
 | Ingest gateway | OpenTelemetry Collector (contrib) | Receives OTLP and Avi syslog, removes secrets, writes to both stores |
-| Host agents | OpenTelemetry Collector plus `probe/` (Python) | Host metrics and logs, plus extra checks: localhost vs VIP, NAS latency, NTP, packages |
+| Host agents | OpenTelemetry Collector plus `probe/` (Python) | Host metrics and logs, plus extra checks: localhost vs VIP, TLS/cert store, TCP retrans, boot time, NAS latency, NTP, packages |
 | Sign-in | AD/LDAP (ldap3); roles come from AD groups | viewer, operator, manager, admin |
 | Secrets | CyberArk CCP now, Conjur later (`backend/sentinel/secrets/`) | No password is stored on disk or in config files |
 | ITSM | ServiceNow REST API | Incidents and change requests |
@@ -92,7 +92,7 @@ SENTINEL collects its own data with collectors that you install. Splunk, Dynatra
    - The worker also pulls data itself:
      - URL checks and app APIs (one *pack* per vendor product, in `backend/sentinel/packs/`)
      - Avi and NAS REST APIs, directories (LDAP and SSO) and databases
-     - custom Python checks (`checks-example/`) and browser journeys
+     - custom Python checks (`<inventory>/checks/<component id>.py`) and browser journeys
 2. **Storage.**
    - The gateway removes secrets from logs (`config/redaction.yaml`).
    - It writes metrics to both VictoriaMetrics nodes and logs to ClickHouse.
@@ -143,13 +143,12 @@ The team keeps these files in Git and reviews changes through pull requests. SEN
 | `backend/` | Python API, worker, tests and database migrations |
 | `frontend/` | React web UI, unit tests and Playwright browser tests |
 | `probe/` | Small Python add-on to the host agent for checks the collector cannot do |
-| `inventory-example/` | 17 example app YAML files plus `shared.yaml`, and `hosts/` (Ansible-style server lists per app); copy and edit them for your estate |
-| `excel-dashboards-example/` | Example per-app `.xlsx` workbooks for the App dashboards view |
-| `checks-example/` | Example custom check (licence expiry, by reading a web page) |
-| `config/` | `sentinel.env.example`, secret names, log redaction rules |
-| `deploy/` | Offline Windows bundle, ClickHouse install, agent rollout (Ansible and PowerShell), backups, network ports |
-| `docs/` | Runbook, inventory guide, Excel dashboards guide, go-live checklist |
-| `versions/` | End-of-life dates used by the Security & EOL view |
+| `inventory/` | Your inventory: app YAML files, `shared.yaml`, `hosts/` (Ansible-style server lists per app), Excel dashboards and `versions/` (end-of-life dates for the Security & EOL view) |
+| `fixtures/` | Examples and demo data: `inventory-example/` (17 example apps), `inventory-demo/`, `excel-dashboards-example/`, `excel-dashboards-demo/`, `demo/` |
+| `config/` | `sentinel.env.example`, secret names, log redaction rules, `excel-visible-columns.txt`, `excel-charts.yaml` (external chart definitions for `.xlsx`/`.csv` including `donut`) |
+| `scripts/` | `remove-demo.py` (dry-run / `--apply` cleanup for demo data and the UI `DEMO` button) |
+| `infra/` | `deploy/` (offline Windows bundle, versions, ports list, backups) and `pre-req/` (Windows services, agent rollout with Ansible and PowerShell, ClickHouse, PostgreSQL, certificates, ChatOps) |
+| `docs/` | `rollout/` (runbook, go-live checklist and tasks), `guides/`, `architecture/`, `validation/` |
 
 A plain-language guide to every folder, file and function is in **[Details.md](docs/architecture/Details.md)** (see [docs/README.md](docs/README.md) for all doc folders).
 
@@ -157,7 +156,7 @@ A plain-language guide to every folder, file and function is in **[Details.md](d
 
 ## Run it locally (development)
 
-You need Python 3.12, Node 20 or newer and PostgreSQL 16. SQLite also works for a quick look.
+You need Python 3.12, Node 22 (22.13 or later) or Node 24, and PostgreSQL 16. SQLite also works for a quick look.
 
 ```powershell
 # Back end
@@ -193,3 +192,11 @@ cd frontend; npx playwright test --trace off  # starts its own API and dev serve
 
 - **Production install and upgrade:** `infra/deploy/README.md`, [docs/rollout/RUNBOOK.md](docs/rollout/RUNBOOK.md), [docs/rollout/production-readiness-map.md](docs/rollout/production-readiness-map.md), [docs/rollout/easy-win-prod-stg-guide.md](docs/rollout/easy-win-prod-stg-guide.md), [docs/architecture/views-and-files-map.md](docs/architecture/views-and-files-map.md), [docs/rollout/cli-debug-guide.md](docs/rollout/cli-debug-guide.md), and `infra/pre-req/`.
 - **Steps still left before go-live:** [docs/rollout/go-live-checklist.md](docs/rollout/go-live-checklist.md).
+- **Latest remaining-plan progress (migrations through `0031_alert_noise`, `sentinel paths --export`, `ai-usage`, alert noise/precision, audit diffs):** [docs/validation/remaining-plan-progress.md](docs/validation/remaining-plan-progress.md).
+
+<!-- claude-docs-sync-1220 -->
+## Status (20 Dec 2026)
+
+- What changed on 20 Dec: [docs/changes-2026-12-20.md](docs/changes-2026-12-20.md); test record: [docs/validation/ship-round-1220.md](docs/validation/ship-round-1220.md).
+- Work still open (Antigravity): [docs/architecture/implementation-plan-final-remaining.md](docs/architecture/implementation-plan-final-remaining.md).
+- File-by-file reference regenerated: [docs/architecture/Details.md](docs/architecture/Details.md).

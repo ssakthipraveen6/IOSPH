@@ -5,6 +5,7 @@ import { StatTile } from "../../shared/StatTile";
 import { StatusPill, type HealthStatus } from "../../shared/StatusPill";
 import { STATE_LABEL, useReadiness, type ReadinessState, type SignalCoverage, type SignalState, type SourceState } from "../../shared/readiness";
 import { ViewFrame } from "../../shared/ViewFrame";
+import { formatTime } from "../../shared/time";
 
 const ORDER: ReadinessState[] = ["not_configured", "secret_missing", "error", "no_data", "stale", "ok", "off"];
 
@@ -75,7 +76,7 @@ export function ReadinessView() {
     {
       key: "last_data",
       label: "Last data",
-      render: (r) => (r.last_data ? new Date(r.last_data).toLocaleString() : "never"),
+      render: (r) => (r.last_data ? formatTime(r.last_data, "short") : "never"),
     },
   ];
 

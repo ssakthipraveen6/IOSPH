@@ -1,0 +1,10 @@
+- id: aquasec-scan-queue-high
+  name: Aqua Security scan queue high
+  kind: threshold
+  query: aquasec_scan_queue
+  op: '>'
+  threshold: 200
+  for_s: 900
+  severity: warning
+  scope:
+    app: aquasec

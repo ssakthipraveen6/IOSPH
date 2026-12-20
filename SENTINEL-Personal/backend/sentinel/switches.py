@@ -117,6 +117,24 @@ _PARENT_OFF = SwitchState(on=False, source="parent")
 # Switches resolver
 # ---------------------------------------------------------------------------
 
+_LEGACY_VIEW_PARENTS: dict[str, tuple[str, ...]] = {
+    "estate": ("dependencies",),
+    "problems": ("impact", "incidents", "issues"),
+    "actions": ("approvals", "fix-actions"),
+    "infrastructure": ("infra-health",),
+    "apps": ("catalog",),
+    "tracing": ("services", "traces"),
+    "metrics": ("dashboards",),
+    "management": ("scorecard", "slos"),
+    "reports": ("excel-dashboards",),
+    "settings": ("features",),
+}
+
+_LEGACY_TO_NEW_VIEW: dict[str, str] = {
+    old: new for new, olds in _LEGACY_VIEW_PARENTS.items() for old in olds
+}
+
+
 class Switches:
     """Resolved switch states for the current request or worker tick."""
 
@@ -147,6 +165,16 @@ class Switches:
         if cache_key in self._cache:
             return self._cache[cache_key]
         result = self._resolve(kind, key)
+        if kind == "view" and result.on:
+            if key in _LEGACY_TO_NEW_VIEW:
+                mapped = self._resolve("view", _LEGACY_TO_NEW_VIEW[key])
+                if not mapped.on:
+                    result = mapped
+            for legacy in _LEGACY_VIEW_PARENTS.get(key, ()):
+                legacy_st = self._resolve("view", legacy)
+                if not legacy_st.on:
+                    result = legacy_st
+                    break
         self._cache[cache_key] = result
         return result
 

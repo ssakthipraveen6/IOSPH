@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { apiFetch } from "../../api/client";
 import { nodePath } from "../../shared/EntityLink";
 import { readApiError } from "../../shared/useApi";
+import { useRole } from "../../shared/useRole";
 
 /** Mark SENTINEL's root right or wrong; when wrong, say what the real root was. Verdicts tune correlation. */
 export function VerdictPanel({
@@ -22,6 +23,7 @@ export function VerdictPanel({
   const [root, setRoot] = useState(actualRoot ?? "");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const canVerdict = useRole().atLeast("operator");
 
   async function send(v: "confirmed" | "rejected", actual?: string) {
     setBusy(true);
@@ -47,13 +49,17 @@ export function VerdictPanel({
         Verdict: <strong>{verdict === "confirmed" ? "root is right" : verdict === "rejected" ? "root was wrong" : "not given"}</strong>
         {verdict === "rejected" && actualRoot && <> (real root: {actualRoot})</>}
       </span>
-      <button type="button" disabled={busy} style={btn} onClick={() => void send("confirmed")}>
-        Root is right
-      </button>
-      <button type="button" disabled={busy} style={btn} onClick={() => setPicking((x) => !x)}>
-        Mark the real root
-      </button>
-      {picking && (
+      {canVerdict && (
+        <>
+          <button type="button" disabled={busy} style={btn} onClick={() => void send("confirmed")}>
+            Root is right
+          </button>
+          <button type="button" disabled={busy} style={btn} onClick={() => setPicking((x) => !x)}>
+            Mark the real root
+          </button>
+        </>
+      )}
+      {canVerdict && picking && (
         <span style={{ display: "flex", gap: 6, alignItems: "center" }}>
           <input
             aria-label="Real root"

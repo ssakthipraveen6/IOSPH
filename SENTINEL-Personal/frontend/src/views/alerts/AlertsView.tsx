@@ -8,6 +8,7 @@ import { KpiStrip } from "../../shared/KpiStrip";
 import { StatusPill } from "../../shared/StatusPill";
 import { readApiError, useApi } from "../../shared/useApi";
 import { ViewFrame } from "../../shared/ViewFrame";
+import { formatTime } from "../../shared/time";
 
 interface AlertInboxItem extends Record<string, unknown> {
   id: string;
@@ -17,6 +18,7 @@ interface AlertInboxItem extends Record<string, unknown> {
   started_at?: string;
   acknowledged_by?: string | null;
   escalated_at?: string | null;
+  noise?: boolean;
 }
 
 interface OncallNow {
@@ -32,7 +34,7 @@ interface OncallNow {
 
 function RotaSyncLine({ sync }: { sync: NonNullable<OncallNow["rota_sync"]> }) {
   const last = sync.last;
-  const when = last ? new Date(last.at).toLocaleString() : null;
+  const when = last ? formatTime(last.at, "short") : null;
   return (
     <div data-testid="rota-sync" style={{ fontSize: 13, marginBottom: 12, color: last && !last.ok ? "var(--crit)" : "var(--muted)" }}>
       The rota is read from the wiki every {sync.every_min} minutes.{" "}
@@ -106,7 +108,7 @@ function DynatraceProblems({ feed }: { feed: DynatraceFeed }) {
               {
                 key: "started_at",
                 label: "Started",
-                render: (p) => (p.started_at ? new Date(p.started_at).toLocaleString() : "—"),
+                render: (p) => (p.started_at ? formatTime(p.started_at, "short") : "—"),
               },
             ]}
           />
@@ -144,8 +146,9 @@ export function AlertsView() {
   // A link from Correlation or a chat card opens one alert; if it has cleared, show everything.
   const items = focused.length > 0 ? focused : allItems;
 
-  async function acknowledge(id: string) {
-    const r = await apiFetch(`/api/inbox/${encodeURIComponent(id)}/ack`, { method: "POST" });
+  async function acknowledge(id: string, noise = false) {
+    const qs = noise ? "?noise=true" : "";
+    const r = await apiFetch(`/api/inbox/${encodeURIComponent(id)}/ack${qs}`, { method: "POST" });
     setMessage(r.ok ? null : await readApiError(r));
     inbox.reload();
   }
@@ -260,11 +263,19 @@ export function AlertsView() {
                 label: "Owner",
                 render: (i) =>
                   i.acknowledged_by ? (
-                    `Acknowledged by ${i.acknowledged_by}`
+                    <span>
+                      Acknowledged by {i.acknowledged_by}
+                      {i.noise ? " (noise)" : ""}
+                    </span>
                   ) : rank >= ROLE_RANK.operator ? (
-                    <button type="button" style={buttonStyle} onClick={() => void acknowledge(i.id)}>
-                      Acknowledge
-                    </button>
+                    <span style={{ display: "inline-flex", gap: 6, flexWrap: "wrap" }}>
+                      <button type="button" style={buttonStyle} onClick={() => void acknowledge(i.id, false)}>
+                        Acknowledge
+                      </button>
+                      <button type="button" style={buttonStyle} onClick={() => void acknowledge(i.id, true)}>
+                        Ack as noise
+                      </button>
+                    </span>
                   ) : (
                     "Not acknowledged"
                   ),

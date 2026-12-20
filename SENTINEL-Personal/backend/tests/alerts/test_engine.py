@@ -128,3 +128,38 @@ def test_viewer_cannot_create_rule(tmp_path):
         headers={"X-CSRF-Token": csrf},
     )
     assert r.status_code == 403
+
+
+class MultiSeriesMetrics:
+    """A rule query that returns one series per node/controller/mirror (no top-level aggregation)."""
+
+    def __init__(self, values: list[float]):
+        self.values = values
+
+    def instant(self, query: str) -> list[Sample]:
+        now = datetime.now(timezone.utc)
+        return [Sample({"node": f"n{i}"}, v, now) for i, v in enumerate(self.values)]
+
+
+def test_any_series_breaching_fires_not_only_the_first():
+    # Store order is not "worst first": node 0 is up, node 1 is down. Before the fix only
+    # samples[0] was compared, so "jenkins_controller_up < 1" never fired with 10 controllers.
+    m = MultiSeriesMetrics([1.0, 0.0, 1.0])
+    rule = AlertRule("r-up", "Node down", "threshold", "node_up", "<", 1.0, for_s=0, severity="critical", scope={"app": "x"})
+    eng = AlertEngine([rule], m, send_fn=lambda a, r: None)
+    eng.tick(datetime(2026, 12, 20, 10, 0, tzinfo=timezone.utc))
+    fired = eng.firing_alerts()
+    assert len(fired) == 1 and fired[0].last_value == 0.0
+
+
+def test_multi_series_value_is_the_worst_breach_and_all_ok_stays_quiet():
+    m = MultiSeriesMetrics([100.0, 900.0, 400.0])
+    rule = AlertRule("r-lag", "Lag", "threshold", "lag", ">", 300.0, for_s=0, severity="warning", scope={"app": "x"})
+    eng = AlertEngine([rule], m, send_fn=lambda a, r: None)
+    t0 = datetime(2026, 12, 20, 10, 0, tzinfo=timezone.utc)
+    eng.tick(t0)
+    assert [a.last_value for a in eng.firing_alerts()] == [900.0]
+    m.values = [1.0, 2.0]
+    for i in range(1, 8):
+        eng.tick(t0 + timedelta(seconds=60 * i))
+    assert eng.firing_alerts() == []

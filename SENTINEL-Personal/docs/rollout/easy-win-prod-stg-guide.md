@@ -13,7 +13,7 @@
 
 ## Release Status & Pre-Flight Baseline
 
-- **Code status:** Complete (`backend pytest`: **699 passed, 2 skipped**; `probe pytest`: **17 passed**; `frontend vitest`: **59 files / 140 passed**, `tsc`: 0 errors, `eslint`: 0 errors; Playwright E2E: **11 passed**).
+- **Code status:** Complete (`backend pytest`: **735 passed, 2 skipped**; `probe pytest`: **17 passed**; `frontend vitest`: **59 files / 140 passed**, `tsc`: 0 errors, `eslint`: 0 errors; Playwright E2E: **11 passed**).
 - **Offline bundle binaries pinned in** [versions.json](../../infra/deploy/versions.json): Python `3.12.10`, VictoriaMetrics `v1.101.0`, `otelcol-contrib 0.160.0`, `WinSW v2.12.0`, and `opentelemetry-javaagent 2.27.0` (all SHA-256 verified, zero `FILL` values).
 
 ---
@@ -93,7 +93,7 @@ cd C:\work\SENTINEL-Personal\frontend
 npm ci
 ```
 
-*(Optional baseline sanity check on HVD #2: `backend\.venv\Scripts\python.exe -m pytest -q` -> `699 passed, 2 skipped`; `frontend\npx vitest run` -> `59 files / 140 passed`.)*
+*(Optional baseline sanity check on HVD #2: `backend\.venv\Scripts\python.exe -m pytest -q` -> `735 passed, 2 skipped`; `frontend\npx vitest run` -> `59 files / 140 passed`.)*
 
 ### Step 0.4 — Boot locally in Demo Mode (`Win 0 Check`)
 ```powershell
@@ -160,9 +160,9 @@ SENTINEL_DATA_DIR=C:\work\sentinel-config\data
 SENTINEL_API_METRICS_PUSH=false
 SENTINEL_PUBLIC_URL=http://127.0.0.1:8000
 ```
-*(Setting `SENTINEL_INVENTORY_DEFAULT_ENV=prod` ensures PROD URLs show under the PROD toggle even when the server runs in `staging` mode per `backend/sentinel/main.py:265`.)*
+*(Setting `SENTINEL_INVENTORY_DEFAULT_ENV=prod` ensures PROD URLs show under the PROD toggle even when the server runs in `staging` mode per `backend/sentinel/main.py:271`.)*
 
-Run in **PowerShell Terminal 1** (note: `alembic` reads `SENTINEL_DATABASE_URL` from process env, so load `$cfg` into env first!):
+Run in **PowerShell Terminal 1** (the loop loads every setting into this window; `alembic` also reads the file named in `$env:SENTINEL_CONFIG_FILE` by itself):
 ```powershell
 $cfg = "C:\work\sentinel-config\hvd-stg.env"
 Get-Content $cfg | ForEach-Object {
@@ -189,7 +189,7 @@ npm run dev
 **Win 1 Check:** Open `http://localhost:5173`, sign in as `dev`, wait ~2 minutes:
 - **SonarQube** turns **green** on PROD and STG (`healthy` URL checks).
 - **Data readiness** shows `URL checks: ok` and `App API (pack): ok` for SonarQube.
-*(Tip: Whenever testing `pytest` later in Terminal 1, clear leaked env vars first: `Remove-Item Env:SENTINEL_CONFIG_FILE, Env:SENTINEL_INVENTORY_DIR, Env:SENTINEL_SECRETS_FILE -ErrorAction SilentlyContinue`.)*
+*(Tip: run `pytest` in a fresh PowerShell window, never in Terminal 1: the loop put every `SENTINEL_` setting from `hvd-stg.env` into Terminal 1, and the tests would pick them up.)*
 
 ---
 
@@ -209,16 +209,16 @@ Use this table to open every infra request immediately (one set for **STG**, one
 | Active Directory | AD team | Groups `sentinel-viewers`, `sentinel-operators`, `sentinel-managers`, `sentinel-admins` (put operators & managers in separate groups for dual approval) + read-only LDAP bind user (`ldap-monitor-password`). |
 | Service Accounts | App owners | Read-only API token per app, read-only DB user (`<app>-db-readonly`), Avi read-only user (`avi-user`/`avi-password` + `avi-readonly`), ServiceNow integration user, limited Jenkins fix user. |
 | NAS Share | Storage | SMB/UNC share for `SENTINEL_ARCHIVE_DIR` (`\\<nas>\sentinel`), writable by both Windows VMs' computer accounts (`SYSTEM`). |
-| Firewall | Firewall team | Generated `PORTS-stg.md` + manual DB/ClickHouse/CCP ports (Step 2.4). |
+| Firewall | Firewall team | Generated `PORTS-stg.md` (it now lists the DB, ClickHouse/Keeper and agent → CyberArk rows too) + ClickHouse `9440` added by hand (Step 2.4). |
 
 ### Step 2.2 — Prepare STG `sentinel.env` and `secrets.yaml`
 1. Copy `C:\work\SENTINEL-Personal\config\sentinel.env.example` -> `C:\work\sentinel-config\stg\sentinel.env` (see [production-readiness-map.md](production-readiness-map.md) for every line; note `sentinel.env.example` is 2 lines higher than `sentinel.env`):
    - `SENTINEL_ENVIRONMENT=staging`, `SENTINEL_SITE=site1` (VM2 = `site2`), `SENTINEL_DEMO_ENV=false` (or `true` only on STG if keeping DEMO UI button), `SENTINEL_INVENTORY_DEFAULT_ENV=prod`.
    - `SENTINEL_PUBLIC_URL`, `SENTINEL_FORWARDED_ALLOW_IPS`, `SENTINEL_ARCHIVE_DIR=\\<nas>\sentinel`.
-   - **Important path override:** set `SENTINEL_SECRETS_FILE=C:\sentinel\config\secrets.yaml` (so upgrades replacing `C:\sentinel\current\` never revert your Safe names!).
-   - **Database TLS CA:** `SENTINEL_DATABASE_URL=postgresql+psycopg://sentinel@<pg-host>:5432/sentinel?sslmode=verify-full&sslrootcert=C:/sentinel/certs/corp-ca.pem` (**NO password in URL!**).
+   - **Keep** `SENTINEL_SECRETS_FILE=C:\sentinel\config\secrets.yaml` (already in the template) so upgrades replacing `C:\sentinel\current\` never revert your Safe names.
+   - **Database TLS CA:** `SENTINEL_DATABASE_URL=postgresql+psycopg://sentinel@<pg-host>:5432/sentinel?sslmode=verify-full&sslrootcert=C:/sentinel/certs/corp-ca.pem` (**NO password in URL!** Already in the template: replace `FILL-postgres-host` with your database server.)
    - **Stores & Ingest:** `SENTINEL_VICTORIA_NODES`, `SENTINEL_CLICKHOUSE_NODES` (`:8443`), `SENTINEL_INGEST_VIP`, `SENTINEL_INGEST_FALLBACKS`.
-   - **CyberArk CCP & AD:** `SENTINEL_SECRET_PROVIDER=ccp`, `SENTINEL_CCP_*`, `SENTINEL_DIRECTORY=ldap`, `SENTINEL_LDAP_*`, and set **`SENTINEL_ADMIN_USERS=[]`** and **`SENTINEL_VIEWER_USERS=[]`** so AD groups alone grant roles!
+   - **CyberArk CCP & AD:** `SENTINEL_SECRET_PROVIDER=ccp`, `SENTINEL_CCP_*`, `SENTINEL_DIRECTORY=ldap`, `SENTINEL_LDAP_*`, and keep **`SENTINEL_ADMIN_USERS=[]`** and **`SENTINEL_VIEWER_USERS=[]`** (as shipped) so AD groups alone grant roles (`setup-check` flags `dev`/`admin` left there).
    - **Core integrations:** ServiceNow, Avi, SMTP, `SENTINEL_ONCALL_REGION`, `SENTINEL_NTP_SERVER`, `SENTINEL_JENKINS_URL`.
    - **Leave OFF on Day 1** *(enable in Stage 4)*: `SENTINEL_SSO_ENABLED=false`, empty `SENTINEL_JIRA_URL`, `SENTINEL_GITHUB_API_URL`, `SENTINEL_DYNATRACE_URL`, `SENTINEL_AI_BASE_URL`, `SENTINEL_ROTA_URL`, `SENTINEL_CHATOPS_ENABLED=false`.
 2. Copy `C:\work\SENTINEL-Personal\config\secrets.yaml` -> `C:\work\sentinel-config\stg\secrets.yaml`. Update all `57` entries' `app_id:` & `safe:` (`...-STG` in STG, `...-PROD` in PROD).
@@ -243,11 +243,14 @@ cd C:\work\SENTINEL-Personal\backend
 # Keep the 3 $env: variables from Step 2.3 set
 .\.venv\Scripts\python.exe -m sentinel.cli ports | Out-File -Encoding utf8 C:\work\sentinel-config\stg\PORTS-stg.md
 ```
-**Add these manual flows** not printed by `ports` before submitting to the Firewall team:
-- Gateway (both Windows VMs) -> each monitored DB host on its app YAML `port:` (e.g., `5432`).
-- Inter-ClickHouse / Keeper (`ch1`, `ch2`, `keeper`): `9440` (ClickHouse TLS native), `9281` (Keeper TLS client), `9234` (Keeper raft), `9009` (replication copy).
-- Agent hosts -> CyberArk CCP `:443` (agents fetch `SENTINEL_INGEST_TOKEN` directly).
-- Remove any `*.example.internal` rows for disabled apps.
+**Check these rows are in the file** (`ports` prints them now):
+- Both Windows VMs -> each monitored DB host on its app YAML `port:` (e.g., `5432`).
+- ClickHouse nodes -> Keeper `9281` (TLS), and ClickHouse node <-> node `9009` (replica copy).
+- Agent hosts -> CyberArk CCP `:443` (agents fetch `SENTINEL_INGEST_TOKEN` directly; listed once `SENTINEL_CCP_URL` and `SENTINEL_AGENT_CCP_APP_ID` are filled).
+
+**Add by hand** before submitting to the Firewall team: `9440` (ClickHouse TLS native) between `ch1` and `ch2`, and `9234` (Keeper raft) only if you run more than one Keeper VM.
+
+Switched-off apps and components are left out automatically. A `*.example.internal` row means a switched-on app still has a placeholder: fix it in the inventory and run `ports` again.
 
 ### Step 2.5 — Build the offline Windows bundle
 On a build machine (or HVD #2) with internet/Artifactory mirror access:
@@ -263,13 +266,13 @@ cd C:\work\SENTINEL-Personal
 ### Step 2.6 — Install ClickHouse on the 3 RHEL 9 VMs
 - Copy `infra\pre-req\03-clickhouse-rhel\clickhouse.env.example` -> `/etc/sentinel/clickhouse.env` (`ROLE`, `REPLICA_NAME`, `CH1_HOST`, `CH2_HOST`, `KEEPER_HOST`, `CCP_*`, `NAS_MOUNT`).
 - Run `install-rhel.sh` as root: **Keeper VM first**, then **ch1**, then **ch2**.
-- **Check:** Both replicas see each other, `otel_logs` exists on cluster `sentinel`, `:8443` answers TLS cleanly, `clickhouse-password` (`sentinel_ro`) and `clickhouse-write-password` (`sentinel_rw`) work.
+- **Check:** Both replicas see each other, database `sentinel` exists on cluster `sentinel` (the gateway creates `otel_logs` itself when it sends its first logs in Step 2.7), `:8443` answers TLS cleanly, `clickhouse-password` (`sentinel_ro`) and `clickhouse-write-password` (`sentinel_rw`) work.
 
 ### Step 2.7 — Install SENTINEL on STG Windows VM 1 (`site1`) then VM 2 (`site2`)
 On each STG Windows VM as **Administrator**:
 1. Place certs into `C:\sentinel\certs\`: `sentinel.pem`, `sentinel.key`, `corp-ca.pem`, `ccp-client.pem`, `ccp-client.key`.
 2. Create empty `C:\sentinel\config\known_hosts` (for SSH fix actions).
-3. Copy `C:\work\sentinel-config\stg\sentinel.env` -> `C:\sentinel\config\sentinel.env` *(set `SENTINEL_SITE=site2` on VM 2)* and `secrets.yaml` -> `C:\sentinel\config\secrets.yaml`.
+3. Copy `C:\work\sentinel-config\stg\sentinel.env` -> `C:\sentinel\config\sentinel.env` *(set `SENTINEL_SITE=site2` on VM 2)* and `secrets.yaml` -> `C:\sentinel\config\secrets.yaml`. *(`install.ps1` creates `C:\sentinel\config\secrets.yaml` from the bundle only when it is missing, so your filled copy is never overwritten.)*
 4. Copy `C:\work\sentinel-config\inventory\` -> `C:\sentinel\inventory\` (and `excel-dashboards\` to `C:\sentinel\excel-dashboards\` if used).
 5. Unzip `sentinel-1.0.0-win-offline.zip` to `C:\install\sentinel-1.0.0` and run:
    ```powershell
@@ -288,13 +291,14 @@ On each STG Windows VM as **Administrator**:
    ..\venv\Scripts\python.exe -m sentinel.cli smoke --url https://<your-stg-url>
    ..\venv\Scripts\python.exe -m sentinel.cli readiness --fetch
    ```
+8. **Log table additions (once per environment, after the gateway has sent its first logs):** on **ch1** run `sudo bash infra/pre-req/03-clickhouse-rhel/sql/apply-otel-logs-additions.sh`, then set `SENTINEL_LOGS_STORED_COLUMNS=true` in `sentinel.env` on both VMs and restart `sentinel-api` and `sentinel-worker`. **Check:** Data readiness → Logs shows `ok` (it says `not_configured` if the setting is on but the additions are missing). Details and roll back: [03-clickhouse-rhel README](../../infra/pre-req/03-clickhouse-rhel/README.md#log-table-additions).
    **Win 2 Check:** All 4 Windows services (`victoriametrics`, `otelcol-gateway`, `sentinel-api`, `sentinel-worker`) are `Running`, `doctor` is `[PASS]`, `smoke` passes, and you can sign into STG UI as an AD `sentinel-admins` user with SonarQube showing green!
 
 ---
 
 ## Stage 3 (Easy Win 3): Pilot Agents & Real-Network Drills in STG
 
-1. **Deploy host agents on 5–10 hosts of your pilot app** (`--app` is required!):
+1. **Deploy host agents on 5–10 hosts of your pilot app** (`--app` is required!). If the agent hosts do not trust your company CA in their own system store, first set `SENTINEL_AGENT_CA_BUNDLE_WINDOWS` / `SENTINEL_AGENT_CA_BUNDLE_LINUX` in `sentinel.env` to the CA file's path **on the hosts**, so agents can fetch their token from CyberArk. Then run:
    ```powershell
    cd C:\sentinel\current\backend
    $env:SENTINEL_CONFIG_FILE = "C:\sentinel\config\sentinel.env"
@@ -303,7 +307,7 @@ On each STG Windows VM as **Administrator**:
    ```
    Roll out using `agents\ansible` (`site.yml` on Linux) or `agents\windows\Invoke-Wave.ps1` (Windows) — see `infra/pre-req/02-agent-and-probe/README.md`.
    **Check:** **Collectors & agents** shows those hosts green/reporting; **Logs** shows lines from them.
-2. **Switch on pilot `db`, `vip`, `nas` components** once logins/Avi/NAS are ready -> click **Inventory -> Reload now** -> **Data readiness** shows `ok`.
+2. **Switch on pilot `db`, `vip`, `nas` components** once logins/Avi/NAS are ready -> run `ports` again (Step 2.4) and get any new rows opened -> click **Inventory -> Reload now** (or wait about a minute: SENTINEL picks up YAML edits by itself) -> **Data readiness** shows `ok`.
 3. **Run every live-network proof test** (see Phase C Task 10 in [go-live-checklist.md](go-live-checklist.md)):
    - **ClickHouse & Redaction:** Search logs, create alert from search, send fake `password=`/`Bearer` log line and confirm redaction mark appears.
    - **AD RBAC:** Test sign-in from all 4 groups (`viewer`, `operator`, `manager`, `admin`) + confirm user in no group is refused.
@@ -332,7 +336,7 @@ On each STG Windows VM as **Administrator**:
    - `SENTINEL_DEMO_ENV=false`
    - `SENTINEL_DIRECTORY=ldap` *(refuses `fake`)*
    - `SENTINEL_SECRET_PROVIDER=ccp` *(refuses `env`)*
-   - `SENTINEL_ADMIN_USERS=[]` & `SENTINEL_VIEWER_USERS=[]`
+   - `SENTINEL_ADMIN_USERS=[]` & `SENTINEL_VIEWER_USERS=[]` *(not a startup check: `setup-check` flags `dev`/`admin` left there)*
    - `SENTINEL_SSH_KNOWN_HOSTS=C:\sentinel\config\known_hosts` (file exists)
    - `SENTINEL_TLS_CERTFILE` & `_KEYFILE` valid paths
    - `session-signing-key` in CyberArk `>= 32` chars
@@ -361,7 +365,7 @@ cd C:\install\sentinel-<new-ver>
 ### Future CyberArk Conjur Switch (`Task 18`)
 When Conjur is provisioned, test `SENTINEL_SECRET_PROVIDER=conjur` (`conjur_url`, `conjur_account`, `conjur_authn_login`, `conjur_api_key` in `config.py`) in STG first using `backend/sentinel/secrets/conjur.py`, then promote to PROD.
 
-### Quick Reference: 10 Traps Already Solved (Avoid Repeating Them)
+### Quick Reference: 11 Traps Already Solved (Avoid Repeating Them)
 
 | # | Trap | Rule to Remember |
 | --- | --- | --- |
@@ -371,7 +375,8 @@ When Conjur is provisioned, test `SENTINEL_SECRET_PROVIDER=conjur` (`conjur_url`
 | 4 | Running `setup-check` plain from repo | Always export `$env:SENTINEL_CONFIG_FILE`, `SENTINEL_INVENTORY_DIR`, `SENTINEL_SECRETS_FILE` first (clear them before `pytest`) |
 | 5 | `install.ps1` template copy on fresh VM | Pre-copy filled `sentinel.env` -> `C:\sentinel\config\sentinel.env` before running `install.ps1` |
 | 6 | Wrong Python / missing PyInstaller | Windows VMs require exact Python `3.12` (`C:\Program Files\Python312\python.exe`); build box needs `pip install pyinstaller` |
-| 7 | Overwriting `infra\deploy\PORTS.md` | Write live tables with `\| Out-File -Encoding utf8 PORTS-stg.md` (and manually add DB/CH-cluster/CCP flows) |
+| 7 | Overwriting `infra\deploy\PORTS.md` | Write live tables with `\| Out-File -Encoding utf8 PORTS-stg.md` (`ports` now lists the DB, ClickHouse/Keeper and CCP flows; add only ClickHouse `9440` by hand) |
 | 8 | Avi checking `GET /api/health` | Point Avi at **`GET /livez`** (or `/readyz` / `/api/ping`); `/api/health` returns `401` unauthenticated |
-| 9 | Running `alembic upgrade head` without env loaded | Load `sentinel.env` into process env first (or let `install.ps1`/`upgrade.ps1` run it) |
+| 9 | Running `alembic upgrade head` without env loaded | Fixed in code: `alembic` now reads `SENTINEL_CONFIG_FILE` (default `C:\sentinel\config\sentinel.env`) by itself; on HVD #2 set `$env:SENTINEL_CONFIG_FILE` first |
 | 10 | Missing `--app` on `agents waves` or bare DB SSL | Always pass `--app <app>`; include `&sslrootcert=C:/sentinel/certs/corp-ca.pem` in `SENTINEL_DATABASE_URL` |
+| 11 | Changing Safe names after the first install | Servers read `C:\sentinel\config\secrets.yaml`, which `install.ps1` and upgrades never overwrite: copy your edited `secrets.yaml` to that path on each VM |

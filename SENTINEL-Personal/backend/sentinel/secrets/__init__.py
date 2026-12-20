@@ -145,3 +145,15 @@ def get_secret(name: str) -> str:
     if _DEFAULT_CACHE is None:
         raise RuntimeError("secrets not configured")
     return _DEFAULT_CACHE.get(name)
+
+
+def fetch_object(safe: str, obj: str) -> str:
+    """Fetch one object from a given safe with the SENTINEL AppID, bypassing the cache.
+
+    Used for certificate objects kept in each app's own safe (``expires_from: cyberark_file``):
+    the value is returned to the caller only, never cached, logged or audited by name.
+    """
+    if _DEFAULT_CACHE is None:
+        raise RuntimeError("secrets not configured")
+    safe = safe or _DEFAULT_CACHE.default_safe
+    return _DEFAULT_CACHE.provider.fetch(SecretRef(app_id=_DEFAULT_CACHE.default_app_id, safe=safe, object=obj))

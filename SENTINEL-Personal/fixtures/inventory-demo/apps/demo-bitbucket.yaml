@@ -9,6 +9,8 @@ pack: bitbucket
 env: stg_demo
 regions: [emea]
 enabled: true
+golden_path: true
+runbook: "https://runbooks.example.invalid/demo-bitbucket"
 shared: [demo-nas-emea, demo-pg-core, demo-corp-ldap]
 
 components:

@@ -33,7 +33,7 @@ class AquaSecPack:
     def key_signals(self, app: AppFile) -> list[KeySignal]:
         base = [
             KeySignal(id="scan_queue", title="Scan queue", promql=f'max(aquasec_scan_queue{{sentinel_app="{app.app}"}})', unit="items", warn=50, crit=200),
-            KeySignal(id="enforcers_online_pct", title="Enforcers connected vs expected", promql=f'100 * sum(sentinel_group_members{{sentinel_app="{app.app}",state="online"}}) / clamp_min(sum(sentinel_group_expected{{sentinel_app="{app.app}"}}), 1)', unit="%", direction="lower_is_worse", warn=90, crit=75),
+            KeySignal(id="failed_scans", title="Failed scans", promql=f'max(aquasec_failed_scans{{sentinel_app="{app.app}"}})', unit="items", warn=5, crit=20),
         ]
         return apply_signal_overrides(base, app)
 
@@ -50,10 +50,13 @@ class AquaSecPack:
             now = datetime.now(timezone.utc)
             resp = http.get(f"{base}/api/v2/scanqueue/summary", headers=headers, auth=auth)
             resp.raise_for_status()
-            q = float(resp.json().get("count", 0))
+            data = resp.json() if resp.content else {}
+            q = float(data.get("count", 0))
+            failed = float(data.get("failed", data.get("errors", 0)))
             return [
                 Sample({"sentinel_app": app.app}, 1.0, now, "pack_up"),
                 Sample({"sentinel_app": app.app}, q, now, "aquasec_scan_queue"),
+                Sample({"sentinel_app": app.app}, failed, now, "aquasec_failed_scans"),
             ]
 
         return safe_poll(app, base, _do, breakers=breakers)
@@ -72,21 +75,37 @@ class AquaSecPack:
         return {"aquasec": str(ver)} if ver else None
 
     def licence(self, app: AppFile, http: httpx.Client, get_secret: Callable[[str], str]) -> LicenceInfo | None:
-        return None
-
-    def group_members(self, app: AppFile, group: NodeGroup, http: httpx.Client, get_secret: Callable[[str], str]) -> list[Member] | None:
         base, headers, auth = resolve_url_and_auth(app, get_secret)
         if not base:
             return None
-        resp = http.get(f"{base}/api/v1/hosts?type=enforcers", headers=headers, auth=auth)
-        resp.raise_for_status()
-        return [
-            Member(
-                name=str(e.get("logicalname") or e.get("name", "enforcer")),
-                state="online" if str(e.get("status", "")).lower() in ("connected", "online", "active") else "offline",
-            )
-            for e in resp.json().get("result", [])
-        ]
+        try:
+            resp = http.get(f"{base}/api/v1/settings/license", headers=headers, auth=auth)
+            if resp.status_code != 200:
+                return None
+            data = resp.json()
+        except (httpx.HTTPError, ValueError):
+            return None
+        raw_exp = data.get("expiration_date") or data.get("expiry_date") or data.get("expires_at")
+        if not isinstance(raw_exp, str) or not raw_exp.strip():
+            return None
+        try:
+            exp = datetime.fromisoformat(raw_exp.strip().replace("Z", "+00:00"))
+            if exp.tzinfo is None:
+                exp = exp.replace(tzinfo=timezone.utc)
+        except ValueError:
+            return None
+        days_left = int((exp - datetime.now(timezone.utc)).total_seconds() // 86400)
+        return LicenceInfo(
+            product="Aqua Security",
+            days_left=days_left,
+            seats_used=int(data.get("images_scanned") or data.get("used") or 0),
+            seats_total=int(data.get("images_limit") or data.get("limit") or 0),
+            expires_at=exp,
+            source="api",
+        )
+
+    def group_members(self, app: AppFile, group: NodeGroup, http: httpx.Client, get_secret: Callable[[str], str]) -> list[Member] | None:
+        return None
 
 
 register_pack("aquasec", AquaSecPack())

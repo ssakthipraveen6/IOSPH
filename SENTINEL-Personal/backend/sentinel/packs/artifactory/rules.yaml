@@ -8,3 +8,25 @@
   severity: warning
   scope:
     app: artifactory
+
+- id: art-s3-unreachable
+  name: Artifactory S3 binary store unreachable
+  kind: threshold
+  query: s3_bucket_reachable
+  op: '<'
+  threshold: 1
+  for_s: 600
+  severity: critical
+  scope:
+    app: artifactory
+
+- id: art-s3-slow
+  name: Artifactory S3 binary store slow
+  kind: threshold
+  query: s3_request_ms
+  op: '>'
+  threshold: 2000
+  for_s: 900
+  severity: warning
+  scope:
+    app: artifactory

@@ -3,6 +3,7 @@ import os
 import shutil
 from pathlib import Path
 
+import pytest
 import yaml
 
 from fastapi.testclient import TestClient
@@ -250,8 +251,20 @@ def test_excel_stats_upload_and_visible_columns(tmp_path, monkeypatch):
         content=buf.getvalue(),
         headers={"X-CSRF-Token": "test-csrf", "Content-Type": "application/octet-stream", **PROD},
     )
-    assert up.status_code == 200
+    assert up.status_code == 202
     assert up.json()["app"] == "jenkins"
+    assert up.json()["status"] == "processing"
+
+    import time
+    deadline = time.monotonic() + 5.0
+    while time.monotonic() < deadline:
+        st = client.get("/api/excel-dashboards/jenkins/status", headers=PROD).json()
+        if st["status"] in ("ready", "error"):
+            assert st["status"] == "ready"
+            break
+        time.sleep(0.05)
+    else:
+        raise AssertionError("upload did not finish processing in time")
 
     stats = client.get("/api/excel-dashboards/stats", headers=PROD).json()
     assert stats["total_apps"] == 1
@@ -263,3 +276,215 @@ def test_excel_stats_upload_and_visible_columns(tmp_path, monkeypatch):
     assert "secret_col" not in chart0["sortable"]
     assert chart0["labels"] == ["build-a"]
     assert [s["name"] for s in chart0["series"]] == ["runs"]
+
+
+def _poll_until_done(client: TestClient, app_id: str, headers: dict[str, str], timeout_s: float = 15.0) -> dict:
+    import time
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        st = client.get(f"/api/excel-dashboards/{app_id}/status", headers=headers).json()
+        if st["status"] in ("ready", "error"):
+            return st
+        time.sleep(0.05)
+    raise AssertionError(f"Timed out waiting for {app_id} status")
+
+
+def test_streaming_upload_over_limit_returns_413_and_cleans_temp(tmp_path, monkeypatch):
+    dash_dir = tmp_path / "dash"
+    dash_dir.mkdir()
+    monkeypatch.setenv("SENTINEL_EXCEL_DASHBOARDS_DIR", str(dash_dir))
+    monkeypatch.setenv("SENTINEL_EXCEL_MAX_UPLOAD_MB", "1")
+
+    client = _auth_client(_app(tmp_path, monkeypatch))
+    client.cookies.set("sentinel_csrf", "test-csrf")
+
+    oversized = b"x" * (1024 * 1024 + 512)
+    r = client.post(
+        "/api/excel-dashboards/upload",
+        params={"filename": "jenkins.xlsx"},
+        content=oversized,
+        headers={"X-CSRF-Token": "test-csrf", "Content-Type": "application/octet-stream", **PROD},
+    )
+    assert r.status_code == 413
+    assert "excel_max_upload_mb" in r.json()["detail"]
+    leftover = [p.name for p in dash_dir.iterdir() if p.name.startswith(".tmp-")]
+    assert leftover == []
+
+
+def test_failed_upload_keeps_previous_dashboard_and_reports_error(tmp_path, monkeypatch):
+    from io import BytesIO
+    from openpyxl import Workbook as XL
+
+    dash_dir = tmp_path / "dash"
+    dash_dir.mkdir()
+    monkeypatch.setenv("SENTINEL_EXCEL_DASHBOARDS_DIR", str(dash_dir))
+    client = _auth_client(_app(tmp_path, monkeypatch))
+    client.cookies.set("sentinel_csrf", "test-csrf")
+
+    wb = XL()
+    ws = wb.active
+    ws.title = "Jobs"
+    ws.append(["job", "runs"])
+    ws.append(["good-job", 42])
+    buf = BytesIO()
+    wb.save(buf)
+
+    r1 = client.post(
+        "/api/excel-dashboards/upload",
+        params={"filename": "jenkins.xlsx"},
+        content=buf.getvalue(),
+        headers={"X-CSRF-Token": "test-csrf", "Content-Type": "application/octet-stream", **PROD},
+    )
+    assert r1.status_code == 202
+    assert _poll_until_done(client, "jenkins", PROD)["status"] == "ready"
+
+    r2 = client.post(
+        "/api/excel-dashboards/upload",
+        params={"filename": "jenkins.xlsx"},
+        content=b"not-a-valid-xlsx-file",
+        headers={"X-CSRF-Token": "test-csrf", "Content-Type": "application/octet-stream", **PROD},
+    )
+    assert r2.status_code == 202
+    st2 = _poll_until_done(client, "jenkins", PROD)
+    assert st2["status"] == "error"
+    assert st2["error"]
+
+    detail = client.get("/api/excel-dashboards/jenkins", headers=PROD).json()
+    assert detail["charts"][0]["labels"] == ["good-job"]
+
+
+def test_60k_rows_converts_and_top_n_works(tmp_path, monkeypatch):
+    from openpyxl import Workbook as XL
+
+    dash_dir = tmp_path / "dash"
+    dash_dir.mkdir()
+    xlsx_path = tmp_path / "jenkins_60k.xlsx"
+    wb = XL(write_only=True)
+    ws = wb.create_sheet("Jobs")
+    ws.append(["job", "runs"])
+    for i in range(60_000):
+        ws.append([f"job-{i}", i])
+    wb.save(xlsx_path)
+
+    monkeypatch.setenv("SENTINEL_EXCEL_DASHBOARDS_DIR", str(dash_dir))
+    client = _auth_client(_app(tmp_path, monkeypatch))
+    client.cookies.set("sentinel_csrf", "test-csrf")
+
+    r = client.post(
+        "/api/excel-dashboards/upload",
+        params={"filename": "jenkins.xlsx"},
+        content=xlsx_path.read_bytes(),
+        headers={"X-CSRF-Token": "test-csrf", "Content-Type": "application/octet-stream", **PROD},
+    )
+    assert r.status_code == 202
+    st = _poll_until_done(client, "jenkins", PROD, timeout_s=30.0)
+    assert st["status"] == "ready"
+    assert st["progress_rows"] == 60_000
+
+    detail = client.get("/api/excel-dashboards/jenkins?sort_by=runs&sort_dir=desc&top_n=3", headers=PROD).json()
+    assert detail["charts"][0]["labels"] == ["job-59999", "job-59998", "job-59997"]
+    assert detail["charts"][0]["rows_total"] == 60_000
+
+
+def test_formula_warning_summary_is_capped(tmp_path):
+    from openpyxl import Workbook as XL
+    from sentinel.exceldash.reader import convert_workbook
+
+    xlsx_path = tmp_path / "formulas.xlsx"
+    wb = XL()
+    ws = wb.active
+    ws.title = "Jobs"
+    ws.append(["job", "runs"])
+    for i in range(30):
+        ws.append([f"job-{i}", "=1+1"])
+    wb.save(xlsx_path)
+
+    meta = convert_workbook(xlsx_path, tmp_path / "cache")
+    formula_warns = [w for w in meta.warnings if w.startswith("formula without saved value")]
+    assert len(formula_warns) == 20
+    assert any("10 more empty cells" in w for w in meta.warnings)
+
+
+def _peak_rss_gb() -> float:
+    import sys
+    try:
+        import psutil
+        return psutil.Process().memory_info().rss / (1024 ** 3)
+    except ImportError:
+        pass
+    if sys.platform == "win32":
+        import ctypes
+        from ctypes import wintypes
+
+        class PROCESS_MEMORY_COUNTERS(ctypes.Structure):
+            _fields_ = [
+                ("cb", wintypes.DWORD),
+                ("PageFaultCount", wintypes.DWORD),
+                ("PeakWorkingSetSize", ctypes.c_size_t),
+                ("WorkingSetSize", ctypes.c_size_t),
+                ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+                ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+                ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                ("PagefileUsage", ctypes.c_size_t),
+                ("PeakPagefileUsage", ctypes.c_size_t),
+            ]
+
+        counters = PROCESS_MEMORY_COUNTERS()
+        counters.cb = ctypes.sizeof(PROCESS_MEMORY_COUNTERS)
+        proc = ctypes.windll.kernel32.GetCurrentProcess()
+        if ctypes.windll.psapi.GetProcessMemoryInfo(proc, ctypes.byref(counters), counters.cb):
+            return counters.PeakWorkingSetSize / (1024 ** 3)
+        return 0.0
+    import resource
+    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (1024 ** 2)
+
+
+@pytest.mark.slow
+def test_slow_2m_rows_load_and_chart_speed(tmp_path, monkeypatch):
+    import os
+    import time
+    from openpyxl import Workbook as XL
+
+    if os.environ.get("SENTINEL_RUN_SLOW_EXCEL") != "1":
+        pytest.skip("Set SENTINEL_RUN_SLOW_EXCEL=1 to run 2,000,000-row load test")
+
+    dash_dir = tmp_path / "dash"
+    dash_dir.mkdir()
+    xlsx_path = tmp_path / "jenkins_2m.xlsx"
+    wb = XL(write_only=True)
+    ws = wb.create_sheet("Jobs")
+    ws.append(["job", "runs", "failed", "dur_ms", "region", "team", "env", "owner"])
+    for i in range(2_000_000):
+        ws.append([f"job-{i}", i, i % 17, (i * 3) % 5000, "emea", "ci", "all", "platform"])
+    wb.save(xlsx_path)
+    file_mb = xlsx_path.stat().st_size / (1024 * 1024)
+
+    monkeypatch.setenv("SENTINEL_EXCEL_DASHBOARDS_DIR", str(dash_dir))
+    client = _auth_client(_app(tmp_path, monkeypatch))
+    client.cookies.set("sentinel_csrf", "test-csrf")
+
+    t0 = time.monotonic()
+    with xlsx_path.open("rb") as fh:
+        r = client.post(
+            "/api/excel-dashboards/upload",
+            params={"filename": "jenkins.xlsx"},
+            content=fh.read(),
+            headers={"X-CSRF-Token": "test-csrf", "Content-Type": "application/octet-stream", **PROD},
+        )
+    assert r.status_code == 202
+    st = _poll_until_done(client, "jenkins", PROD, timeout_s=300.0)
+    convert_s = time.monotonic() - t0
+    assert st["status"] == "ready"
+    assert st["progress_rows"] == 2_000_000
+
+    rss_gb = _peak_rss_gb()
+    assert rss_gb < 1.5, f"Peak RSS too high: {rss_gb:.2f} GB"
+
+    tc0 = time.monotonic()
+    detail = client.get("/api/excel-dashboards/jenkins?sort_by=runs&sort_dir=desc&top_n=10", headers=PROD).json()
+    chart_s = time.monotonic() - tc0
+    assert chart_s < 2.0, f"Chart query too slow: {chart_s:.2f}s"
+    assert detail["charts"][0]["rows_total"] == 2_000_000
+    assert detail["charts"][0]["labels"][0] == "job-1999999"
+    print(f"[2M BENCHMARK] file={file_mb:.1f} MB convert={convert_s:.1f}s rss={rss_gb:.2f} GB chart={chart_s:.3f}s")

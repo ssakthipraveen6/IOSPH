@@ -5,6 +5,7 @@ import { EntityLink } from "../../shared/EntityLink";
 import { TimeSeries, type SeriesData } from "../../shared/TimeSeries";
 import { readApiError, useApi } from "../../shared/useApi";
 import { ViewFrame } from "../../shared/ViewFrame";
+import { SelfSloTable } from "./SelfSloTable";
 
 interface JobRow extends Record<string, unknown> {
   job: string;
@@ -40,6 +41,15 @@ interface DoctorCheck {
   message?: string;
 }
 
+interface GatewayRow extends Record<string, unknown> {
+  site: string;
+  queue: number | null;
+  capacity: number | null;
+  failed_per_s: number | null;
+  refused_per_s: number | null;
+  state: string;
+}
+
 interface PlatformData {
   victoria_nodes?: Array<{ url: string; up: boolean }>;
   clickhouse_nodes?: Array<{ url: string; up: boolean }>;
@@ -47,6 +57,12 @@ interface PlatformData {
   jobs?: JobRow[];
   breakers?: Array<{ kind: string; target: string }>;
   backups?: Array<{ target: string; ok: boolean }>;
+  gateways?: GatewayRow[];
+  series_over_budget?: Array<{ app: string; series: number; budget: number }>;
+}
+
+function num(v: number | null | undefined): string {
+  return v === null || v === undefined ? "—" : String(v);
 }
 
 function UpCell({ up }: { up: boolean }) {
@@ -131,6 +147,42 @@ export function PlatformHealthView() {
         ]}
       />
 
+      <h3 style={{ margin: "6px 0 0", fontSize: 15 }}>SENTINEL's own service levels</h3>
+      <SelfSloTable />
+
+      <h3 style={{ margin: "6px 0 0", fontSize: 15 }}>Ingest gateway</h3>
+      {(data?.gateways ?? []).length === 0 ? (
+        <div style={{ fontSize: 13, color: "var(--muted)" }}>
+          No gateway self-metrics yet. They arrive about a minute after the gateway restarts with the current config.
+        </div>
+      ) : (
+        <DataTable
+          rows={data?.gateways ?? []}
+          columns={[
+            { key: "site", label: "Site" },
+            { key: "queue", label: "Send queue", render: (g) => (g.capacity ? `${num(g.queue)} of ${g.capacity}` : num(g.queue)) },
+            { key: "failed_per_s", label: "Failed sends /s", render: (g) => num(g.failed_per_s) },
+            { key: "refused_per_s", label: "Refused items /s", render: (g) => num(g.refused_per_s) },
+            {
+              key: "state",
+              label: "State",
+              render: (g) => (
+                <span style={{ color: g.state === "ok" ? "var(--ok)" : "var(--warn)", fontWeight: 600 }}>
+                  {g.state === "ok" ? "OK" : "Check"}
+                </span>
+              ),
+            },
+          ]}
+        />
+      )}
+
+      {(data?.series_over_budget ?? []).length > 0 && (
+        <div style={{ color: "var(--warn)", fontSize: 13 }}>
+          Too many metric series:{" "}
+          {(data?.series_over_budget ?? []).map((b) => `${b.app} ${b.series.toLocaleString()} (budget ${b.budget.toLocaleString()})`).join(", ")}.
+          Look for a label with too many values (for example a build or request id) in that app's collector.
+        </div>
+      )}
       {breakers.length > 0 && (
         <div style={{ color: "var(--warn)", fontSize: 13 }}>
           Circuit breakers open: {breakers.map((b) => `${b.kind} ${b.target}`).join(", ")}

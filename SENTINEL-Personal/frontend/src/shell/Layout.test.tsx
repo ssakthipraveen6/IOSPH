@@ -55,6 +55,8 @@ describe("Layout & Bootstrap", () => {
 
     expect(screen.getByTestId("probe")).toBeInTheDocument();
     expect(mounts).toBe(1);
+    // Status page for user teams: a header link, not a menu entry (the menu stays at 33).
+    expect(screen.getByTestId("header-status-link").getAttribute("href")).toBe("/status");
 
     await user.click(screen.getByRole("button", { name: "STG" }));
     expect(mounts).toBe(1);

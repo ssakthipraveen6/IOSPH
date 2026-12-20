@@ -59,7 +59,7 @@ def test_screens_honest_when_empty(tmp_path, monkeypatch):
     assert jnk_s["sli"] is None
     assert jnk_s["state"] == "no_data"
 
-    assert client.get("/api/licences").json() == {"licences": [], "certificates": []}
+    assert client.get("/api/licences").json() == {"licences": [], "certificates": [], "credentials": []}
     assert client.get("/api/versions").json() == {
         "categories": {}, "hosts": [], "charts": [], "drift": [], "eol": [], "config_drift": []
     }

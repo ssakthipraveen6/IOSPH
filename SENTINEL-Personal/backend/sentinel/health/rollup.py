@@ -4,11 +4,26 @@ from typing import Any, Literal
 
 from sentinel.inventory.loader import Inventory
 
-Status = Literal["healthy", "warning", "critical", "no_data", "maintenance", "disabled"]
+Status = Literal[
+    "healthy",
+    "degraded",
+    "warning",
+    "critical",
+    "unreachable",
+    "stale",
+    "unknown",
+    "no_data",
+    "maintenance",
+    "disabled",
+]
 
 SEVERITY_ORDER: dict[Status, int] = {
-    "critical": 4,
+    "critical": 6,
+    "unreachable": 5,
+    "stale": 4,
+    "unknown": 3,
     "no_data": 3,
+    "degraded": 2,
     "warning": 2,
     "maintenance": 1,
     "healthy": 0,
@@ -26,6 +41,19 @@ CODE_TO_STATUS: dict[int, Status] = {
 }
 
 
+# Final plan C2: "down" states other than critical. The evaluator writes them as code 2 in
+# sentinel_component_status (so SLOs and reports count them as downtime, as agreed on 20 Dec)
+# and says which one in sentinel_component_down_kind (0 none, 1 no data, 2 stale, 3 unreachable).
+DOWN_KIND_METRIC = "sentinel_component_down_kind"
+DOWN_KIND_CODE: dict[str, float] = {"no_data": 1.0, "stale": 2.0, "unreachable": 3.0}
+CODE_TO_DOWN_KIND: dict[int, Status] = {1: "no_data", 2: "stale", 3: "unreachable"}
+DOWN_KIND_REASON: dict[str, str] = {
+    "no_data": "No data received",
+    "stale": "Data stopped arriving",
+    "unreachable": "Cannot connect (DNS, refused, timeout or TLS)",
+}
+
+
 @dataclass
 class ComponentState:
     """Current health state of a single component."""
@@ -34,6 +62,10 @@ class ComponentState:
     status: Status
     last_seen: datetime | None = None
     reason: str | None = None
+    # C2: why a "critical" (code 2) component is down when it is not a failed check:
+    # "no_data", "stale" or "unreachable". The status stays "critical" so every rule, SLO and
+    # report treats it as down, as before.
+    down_kind: str | None = None
 
 
 @dataclass
@@ -44,6 +76,43 @@ class AppHealth:
     status: Status
     counts: dict[Status, int]
     worst: list[str]
+
+
+def refine_down(states: dict[str, "ComponentState"], kind_samples: list[Any]) -> dict[str, "ComponentState"]:
+    """Mark a code-2 ("critical") state as no_data / stale / unreachable (``down_kind`` and a
+    reason) when the evaluator said so in sentinel_component_down_kind. The status stays
+    "critical", so it still counts as down everywhere."""
+    kinds: dict[str, Status] = {}
+    for smp in kind_samples or []:
+        cid = smp.labels.get("sentinel_component")
+        try:
+            kind = CODE_TO_DOWN_KIND.get(int(smp.value))
+        except (TypeError, ValueError):
+            kind = None
+        if cid and kind:
+            kinds[cid] = kind
+    if not kinds:
+        return states
+    out = dict(states)
+    for cid, kind in kinds.items():
+        st = out.get(cid)
+        if st is not None and st.status == "critical":
+            out[cid] = ComponentState(component_id=cid, status=st.status, last_seen=st.last_seen,
+                                      reason=DOWN_KIND_REASON[kind], down_kind=kind)
+    return out
+
+
+def fetch_down_kinds(metrics: Any, states: dict[str, "ComponentState"], at: datetime | None = None) -> dict[str, "ComponentState"]:
+    """Ask for sentinel_component_down_kind only when some component shows code 2; a failed
+    query keeps the states as they are (shown as critical, never as healthy)."""
+    if not any(st.status == "critical" for st in states.values()):
+        return states
+    q = f"max by (sentinel_component) ({DOWN_KIND_METRIC})"
+    try:
+        samples = metrics.instant(q, time=at.timestamp()) if at is not None else metrics.instant(q)
+    except Exception:  # noqa: BLE001 - optional detail
+        return states
+    return refine_down(states, samples)
 
 
 def mark_stale(
@@ -159,6 +228,10 @@ def apply_switches(
                 reason=off_reason(switches, "app", app_id) if (app_off or not switches.is_on("app", app_id))
                 else off_reason(switches, "component", cid),
             )
+        elif comp.hosts and all("FILL" in str(h).upper() for h in comp.hosts):
+            # Address still FILL-...: not set up (the evaluator writes the same), never "no data".
+            out[cid] = ComponentState(component_id=cid, status="disabled", last_seen=None,
+                                      reason="Not filled in yet (FILL value in the app YAML)")
         elif cid in states and states[cid].status == "disabled":
             # Switched back on: the last written "disabled" is out of date until the next run.
             out[cid] = ComponentState(component_id=cid, status="no_data", last_seen=None, reason="Waiting for the first check after switching on")

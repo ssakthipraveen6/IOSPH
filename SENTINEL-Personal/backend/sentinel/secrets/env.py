@@ -34,6 +34,8 @@ class EnvProvider:
         val = os.environ.get(key)
         if val is None or val == "":
             val = _load_local_secrets_file().get(key)
-        if val is None or val == "" or val.startswith("FILL-"):
+        from sentinel.setup_check import is_placeholder
+
+        if val is None or val == "" or val.startswith("FILL-") or is_placeholder(val):
             raise SecretMissing(f"Missing env secret {key}")
         return val

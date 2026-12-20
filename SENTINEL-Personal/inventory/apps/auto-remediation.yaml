@@ -43,3 +43,25 @@ node_groups:
     expected_count: 0
     discovery: k8s             # FILL: set expected_count to the replica count
     owner_group: platform
+
+# Certificates and keys tracked for expiry (read-only; secret contents are never logged).
+# FILL the host and CyberArk object names; until then they show as "unknown" and
+# `sentinel setup-check` lists them. See docs/guides/inventory.md "Credentials and licences".
+credentials:
+  - id: url-cert
+    kind: certificate
+    expires_from: tls
+    tls_endpoints: ["FILL-auto-remediation-host:443"]     # the certificate users see on the app URL
+    owner_group: platform
+  - id: app-cert
+    kind: certificate
+    expires_from: cyberark_file                # .crt stored in CyberArk (PEM in the secret field)
+    safe: FILL-safe                            # empty = SENTINEL_CYBERARK_SAFE
+    object: FILL-auto-remediation-cert
+    tls_endpoints: ["FILL-auto-remediation-host:443"]     # also flags "served cert differs from the safe"
+    owner_group: platform
+  - id: app-key
+    kind: private_key
+    paired_with: app-cert                      # takes the certificate's date
+    object: FILL-auto-remediation-key
+    owner_group: platform

@@ -7,8 +7,9 @@ describe("AppPage", () => {
   it("shows No data tile for a missing golden signal", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockResolvedValue(
-        new Response(
+      // Only the app detail answers; every other call fails, as the page must cope with that.
+      vi.fn().mockImplementation(async (url: string) =>
+        url !== "/api/apps/jenkins" ? new Response("{}", { status: 404 }) : new Response(
           JSON.stringify({
             app: "jenkins",
             name: "Jenkins",

@@ -28,7 +28,7 @@ export function Clocks() {
   }, []);
 
   return (
-    <div style={{ display: "flex", gap: 14, fontSize: 12, color: "var(--muted)" }}>
+    <div style={{ display: "flex", gap: 10, fontSize: 11, color: "var(--muted)", whiteSpace: "nowrap", flexShrink: 0 }}>
       {CLOCKS.map((c) => (
         <div key={c.label} style={{ display: "flex", gap: 4 }}>
           <span>{c.label}</span>

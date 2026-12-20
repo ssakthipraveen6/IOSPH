@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { MiniSparkline } from "./MiniSparkline";
+import { Skeleton } from "./Skeleton";
 import { toneVar, type KpiTone } from "./status";
 
 export type { KpiTone };
@@ -83,6 +84,21 @@ export function KpiStrip({ items }: { items: KpiCardItem[] }) {
         }
         return <div key={item.label}>{content}</div>;
       })}
+    </div>
+  );
+}
+
+/** The KPI frames while the first answer is on its way, so the page does not jump when it lands. */
+export function KpiStripSkeleton({ count = 4 }: { count?: number }) {
+  return (
+    <div data-testid="kpi-skeleton" aria-busy="true" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(185px, 1fr))", gap: 10 }}>
+      {Array.from({ length: count }, (_, i) => (
+        <div key={i} className="kpi-card" style={{ borderTop: "3px solid var(--line)", display: "flex", flexDirection: "column", gap: 8 }}>
+          <Skeleton width="60%" height={11} />
+          <Skeleton width={70} height={24} />
+          <Skeleton width="80%" height={11} />
+        </div>
+      ))}
     </div>
   );
 }

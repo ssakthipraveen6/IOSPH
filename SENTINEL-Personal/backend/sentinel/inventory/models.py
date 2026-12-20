@@ -1,9 +1,18 @@
 from datetime import datetime
+import re
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, BeforeValidator, Field
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator, model_validator
 
 ID_PATTERN = r"^[a-z0-9][a-z0-9-]{1,62}$"
+LABEL_KEY_RE = re.compile(r"^[a-z][a-z0-9_]{0,30}$")
+
+
+def _check_labels(v: dict[str, str]) -> dict[str, str]:
+    for k in v:
+        if not LABEL_KEY_RE.match(k):
+            raise ValueError(f"invalid label key {k!r}: must match ^[a-z][a-z0-9_]{{0,30}}$")
+    return v
 SlugId = Annotated[str, Field(pattern=ID_PATTERN)]
 # One group name or a list of them (``hosts_from: linux`` or ``hosts_from: [web, app]``).
 HostGroups = Annotated[list[str], BeforeValidator(lambda v: [v] if isinstance(v, str) else v)]
@@ -36,6 +45,10 @@ class ProbeConfig(BaseModel):
     # Dependency discovery: send established TCP connections (see docs/guides/inventory.md).
     connections: bool = True
     ignore_ports: list[int] = Field(default_factory=lambda: [22, 3389, 5985, 5986, 4317, 4318])
+    # Jenkins agent script paths (e.g. C:\jenkins\agent.bat, /opt/jenkins/agent.sh) for discovery.
+    jenkins_agent_files: list[str] = Field(default_factory=list)
+    # Final plan D3: OS services that must be running (Windows service names / systemd units).
+    services: list[str] = Field(default_factory=list)
 
 
 class Component(BaseModel):
@@ -59,10 +72,28 @@ class Component(BaseModel):
     site: str | None = None
     keep_unparsed: bool = False
     expect_status: list[int] | None = None
+    freshness_seconds: int | None = None
     engine: Literal["postgresql", "oracle", "sqlserver"] = "postgresql"
     port: int | None = None
+    # url only (Nexus IQ): the node's admin connector port for /healthcheck (Nexus IQ default 8071).
+    admin_port: int | None = Field(default=None, ge=1, le=65535)
     service_name: str | None = None
     instance: str | None = None
+    labels: dict[str, str] = Field(default_factory=dict)
+    runbook: str = ""
+
+    @field_validator("labels")
+    @classmethod
+    def _check_comp_labels(cls, v: dict[str, str]) -> dict[str, str]:
+        return _check_labels(v)
+
+    @field_validator("runbook")
+    @classmethod
+    def _check_runbook_url(cls, v: str) -> str:
+        s = v.strip()
+        if s and not (s.startswith("https://") or s.startswith("http://")):
+            raise ValueError(f"runbook must be an http:// or https:// URL, got {s!r}")
+        return s
     enabled: bool = True
     paused_until: datetime | None = None
     reason: str | None = None
@@ -103,7 +134,15 @@ class NodeGroup(BaseModel):
     owner_group: str = "ops"
     snow_ci: str | None = None
     site: str | None = None
+    labels: dict[str, str] = Field(default_factory=dict)
+    parent: str | None = None
+    depends_on: list[str] = Field(default_factory=list)
     enabled: bool = True
+
+    @field_validator("labels")
+    @classmethod
+    def _check_group_labels(cls, v: dict[str, str]) -> dict[str, str]:
+        return _check_labels(v)
     paused_until: datetime | None = None
     reason: str | None = None
     probe: ProbeConfig | None = None
@@ -132,15 +171,42 @@ class LogPatternOverride(BaseModel):
     reason: str | None = None
 
 
+class FixVerify(BaseModel):
+    """Recovery check after a fix action ran: ``expr`` is a MetricsQL/PromQL query that returns
+    at least one series, all non-zero, once the service is back (for example
+    ``max(jenkins_controller_up{sentinel_component="jenkins/oc-1"}) == 1``)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    expr: str = Field(min_length=1)
+    within_minutes: int = Field(default=10, ge=1, le=240)
+
+
 class FixAction(BaseModel):
     """An allowed remediation action for an application."""
 
     id: SlugId
     title: str
-    type: Literal["jenkins", "winrm", "ssh", "profile"]
-    target: str
+    # Either type + target, or template (+ params) from inventory/action-templates.yaml.
+    # A template's type, target and risk are filled in when the action runs; params are
+    # fixed here in Git (reviewed), never typed in the UI.
+    type: Literal["jenkins", "winrm", "ssh", "profile"] | None = None
+    target: str = ""
     risk: Literal["low", "normal"] = "normal"
     process: str | None = None
+    verify: FixVerify | None = None
+    rollback: str | None = None
+    template: str | None = None
+    params: dict[str, str] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _type_target_or_template(self) -> "FixAction":
+        if self.template:
+            if self.type is not None or self.target:
+                raise ValueError(f"fix action '{self.id}': use either template or type/target, not both")
+        elif self.type is None or not self.target:
+            raise ValueError(f"fix action '{self.id}': type and target are required unless template is set")
+        return self
 
 
 class TargetVersion(BaseModel):
@@ -184,12 +250,14 @@ class ApiField(BaseModel):
 
 
 class LicenceEndpoint(BaseModel):
-    path: str
-    expires_field: str
+    path: str = ""
+    expires_field: str = ""
     product: str | None = None
     seats_used_field: str | None = None
     seats_total_field: str | None = None
     date_format: str | None = None  # strptime format; default ISO 8601 or epoch seconds/ms
+    expires_at: datetime | None = None  # manual expiry date when no vendor API exists
+    expiry_ladder_days: list[int] | None = None
 
 
 class MembersEndpoint(BaseModel):
@@ -304,7 +372,66 @@ class Journey(BaseModel):
     timeout_s: float = Field(default=120.0, ge=5, le=600)
     # Component the journey tests (its PROD/STG and switch apply); empty = the app itself.
     component: str | None = None
+    golden_path: bool = False
     steps: list[JourneyStep] = Field(min_length=1)
+
+
+class TeamConfig(BaseModel):
+    """Owner-group routing configuration from inventory/teams.yaml."""
+
+    id: SlugId
+    emails: list[str] = Field(default_factory=list)
+    teams_webhook_secret: str = ""
+    servicenow_group: str = ""
+    oncall_rota: str = ""
+
+
+class TeamsFile(BaseModel):
+    teams: list[TeamConfig] = Field(default_factory=list)
+
+
+class GoldenPath(BaseModel):
+    """An ordered chain of apps that delivery depends on (inventory/golden-path.yaml).
+
+    Example: Bitbucket -> Jenkins -> SonarQube -> Artifactory. Home shows it in this order.
+    """
+
+    model_config = {"extra": "forbid"}
+
+    id: SlugId
+    name: str
+    steps: list[SlugId] = Field(min_length=2)
+
+
+class GoldenPathFile(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    paths: list[GoldenPath] = Field(default_factory=list)
+
+
+class Credential(BaseModel):
+    """A credential, certificate, or key tracked for expiry (TLS, CyberArk PVWA, CCP file, or manual)."""
+
+    id: SlugId
+    kind: Literal["certificate", "private_key", "keystore", "password", "ssh_key", "api_token"]
+    safe: str = ""
+    object: str = ""
+    used_by: list[str] = Field(default_factory=list)
+    expires_from: Literal["tls", "cyberark", "cyberark_file", "manual"] = "cyberark"
+    tls_endpoints: list[str] = Field(default_factory=list)
+    paired_with: str | None = None
+    expiry_property: str | None = None  # None = settings.cyberark_expiry_property
+    expires_at: datetime | None = None
+    expiry_ladder_days: list[int] | None = None
+    owner_group: str = "ops"
+
+    @model_validator(mode="after")
+    def _check_cyberark_file_cert_only(self) -> "Credential":
+        if self.expires_from == "cyberark_file" and self.kind != "certificate":
+            raise ValueError(
+                f"credential {self.id!r}: expires_from='cyberark_file' is allowed only for kind='certificate', got {self.kind!r}"
+            )
+        return self
 
 
 class AppFile(BaseModel):
@@ -312,6 +439,7 @@ class AppFile(BaseModel):
 
     schema_: Literal[1, 2] = Field(default=1, alias="schema")
     app: SlugId
+    service: str | None = None
     name: str
     owner_group: str
     snow_ci: str
@@ -333,6 +461,16 @@ class AppFile(BaseModel):
     signals: dict[str, SignalOverride] = Field(default_factory=dict)
     log_patterns: dict[str, LogPatternOverride] = Field(default_factory=dict)
     shared: list[str] = Field(default_factory=list)
+    credentials: list[Credential] = Field(default_factory=list)
+    runbook: str = ""
+
+    @field_validator("runbook")
+    @classmethod
+    def _check_app_runbook_url(cls, v: str) -> str:
+        s = v.strip()
+        if s and not (s.startswith("https://") or s.startswith("http://")):
+            raise ValueError(f"runbook must be an http:// or https:// URL, got {s!r}")
+        return s
     fix_actions: list[FixAction] = Field(default_factory=list)
     target_versions: list[TargetVersion] = Field(default_factory=list)
     log_rules: list[LogRule] = Field(default_factory=list)
@@ -343,9 +481,22 @@ class AppFile(BaseModel):
     journeys: list[Journey] = Field(default_factory=list)
     dynatrace: DynatraceConfig = Field(default_factory=DynatraceConfig)
     processes: list[str] = Field(default_factory=list)
+    k8s_namespaces: list[str] = Field(default_factory=list)
+    profile: str | None = None
     jvm: "JvmConfig" = Field(default_factory=lambda: JvmConfig())
 
     model_config = {"populate_by_name": True}
+
+    @model_validator(mode="after")
+    def _check_node_group_parents(self) -> "AppFile":
+        valid_ids = {c.id for c in self.components} | {g.id for g in self.node_groups}
+        for grp in self.node_groups:
+            if grp.parent is not None:
+                if grp.parent == grp.id or grp.parent not in valid_ids:
+                    raise ValueError(
+                        f"node_group {grp.id!r} references unknown or invalid parent {grp.parent!r}"
+                    )
+        return self
 
     @property
     def schema_version(self) -> int:

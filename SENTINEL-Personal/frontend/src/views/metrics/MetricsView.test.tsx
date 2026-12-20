@@ -91,4 +91,34 @@ describe("MetricsView", () => {
     fireEvent.click(screen.getByRole("button", { name: "Run" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Invalid PromQL");
   });
+
+  it("offers example queries only for metrics this environment has, and runs one on click", async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(() => null);
+    const asked: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.startsWith("/api/metrics/names")) {
+        return new Response(JSON.stringify({ names: ["url_response_ms", "jenkins_queue_length"] }), { status: 200 });
+      }
+      if (url.startsWith("/api/dashboards")) {
+        return new Response(JSON.stringify({ dashboards: [] }), { status: 200 });
+      }
+      if (url.startsWith("/api/metrics/query")) {
+        asked.push(new URL(url, "http://x").searchParams.get("q") ?? "");
+        return new Response(JSON.stringify({ results: [] }), { status: 200 });
+      }
+      return new Response("{}", { status: 404 });
+    });
+    render(
+      <MemoryRouter>
+        <MetricsView />
+      </MemoryRouter>
+    );
+    const chip = await screen.findByRole("button", { name: "Jenkins build queue" });
+    expect(screen.getByRole("button", { name: "URL response time by app" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Artifactory storage used %" })).toBeNull();
+    fireEvent.click(chip);
+    await waitFor(() => expect(asked).toEqual(["sum by (sentinel_app) (jenkins_queue_length)"]));
+    expect(screen.getByLabelText("PromQL query")).toHaveValue("sum by (sentinel_app) (jenkins_queue_length)");
+  });
 });

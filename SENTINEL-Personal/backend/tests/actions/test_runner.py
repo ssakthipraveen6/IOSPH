@@ -25,6 +25,14 @@ def test_action_not_in_yaml_is_refused():
         runner.run(req)
 
 
+def test_jenkins_not_configured_says_what_to_set():
+    """Without SENTINEL_JENKINS_URL there is no Jenkins executor: the refusal names the setting."""
+    runner = ActionRunner(_inv(), {})
+    req = Request("r1", "fix_action", {"component_id": "jenkins/ctl", "action_id": "clear-ws"}, None, "low", "op", state="approved")
+    with pytest.raises(ActionNotAllowed, match="SENTINEL_JENKINS_URL"):
+        runner.run(req)
+
+
 def test_executor_never_called_before_approved():
     called = False
 

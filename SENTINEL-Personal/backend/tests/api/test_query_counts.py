@@ -69,7 +69,9 @@ def test_endpoint_query_counts_and_shapes(tmp_path):
     m.calls.clear()
     r = c.get("/api/platform").json()
     assert {"victoria_nodes", "clickhouse_nodes", "metrics_query_ok", "postgres_up", "jobs", "breakers", "backups"} <= set(r.keys())
-    assert len(m.calls) == 1
+    # One call for the job/breaker/backup metrics, one combined call (MetricsQL union) for
+    # the gateway self-metrics and the per-app series budget (final plan C1/C3).
+    assert len(m.calls) == 2
 
     m.calls.clear()
     r = c.get("/api/databases").json()

@@ -148,3 +148,50 @@ def test_capture_avi_saves_answers_without_private_keys(tmp_path):
     assert "sslkeyandcertificate-cert-1.json" in names and "pool-inventory-pool-1.json" in names
     cert = json.loads((tmp_path / "sslkeyandcertificate-cert-1.json").read_text())
     assert cert["key"] == "<removed>" and "PRIVATE" not in (tmp_path / "sslkeyandcertificate-cert-1.json").read_text()
+
+
+def test_avi_emits_pool_member_up_from_pool_inventory_without_extra_requests():
+    seen: list[str] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(req.url.path)
+        if req.url.path == "/login":
+            return httpx.Response(200, json={})
+        if req.url.path == "/api/virtualservice-inventory":
+            return httpx.Response(200, json={"results": [{
+                "uuid": "vs-1",
+                "config": {"name": "jenkins-vip"},
+                "runtime": {"oper_status": {"state": "OPER_UP"}},
+                "pools": ["pool-1"],
+            }]})
+        if req.url.path == "/api/pool-inventory/pool-1":
+            return httpx.Response(200, json={
+                "uuid": "pool-1",
+                "config": {"name": "jenkins-pool"},
+                "runtime": {
+                    "num_servers": 4,
+                    "num_servers_up": 2,
+                    "members": [
+                        {"hostname": "j1.corp", "enabled": True, "oper_status": {"state": "OPER_UP"}},
+                        {"ip": {"addr": "10.0.0.2"}, "status": "ENABLED-UP"},
+                        {"hostname": "j3.corp", "enabled": False, "oper_status": {"state": "OPER_UP"}},
+                        {"hostname": "j4.corp", "enabled": True, "oper_status": {"state": "OPER_DOWN"}},
+                    ],
+                },
+            })
+        return httpx.Response(404)
+
+    ctrl = AviController("https://avi.local", "ro", "pw", http=httpx.Client(transport=httpx.MockTransport(handler)))
+    comp = Component(id="vip", kind="avi_vs", name="VIP", owner_group="net", hosts=["jenkins-vip"])
+    samples = poll_avi(comp, ctrl, now=datetime(2026, 11, 29, tzinfo=timezone.utc))
+
+    member_up = {(s.labels["pool"], s.labels["member"]): s.value for s in samples if s.name == "avi_pool_member_up"}
+    assert member_up == {
+        ("jenkins-pool", "j1.corp"): 1.0,
+        ("jenkins-pool", "10.0.0.2"): 1.0,
+        ("jenkins-pool", "j3.corp"): 0.0,
+        ("jenkins-pool", "j4.corp"): 0.0,
+    }
+    assert seen.count("/api/pool-inventory/pool-1") == 1
+    assert seen.count("/api/pool/pool-1") == 1
+    assert all(p != "/api/pool/pool-1/runtime" for p in seen)

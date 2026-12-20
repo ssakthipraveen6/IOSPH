@@ -4,7 +4,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { AlertsView } from "../alerts/AlertsView";
 import { DatabasePage } from "../databases/DatabasePage";
 import { HealthChecksView } from "../health-checks/HealthChecksView";
-import { ImpactView } from "../impact/ImpactView";
 import { InventoryView } from "../inventory/InventoryView";
 import { LogsView } from "../logs/LogsView";
 import { PlatformHealthView } from "../platform-health/PlatformHealthView";
@@ -148,7 +147,7 @@ describe("Task 9 remaining screens", () => {
     );
   });
 
-  it("PlatformHealthView runs self-check and ImpactView renders Topology and AiPanel", async () => {
+  it("PlatformHealthView runs self-check", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = String(input);
       if (url.endsWith("/api/platform")) {
@@ -172,13 +171,11 @@ describe("Task 9 remaining screens", () => {
     render(
       <MemoryRouter>
         <PlatformHealthView />
-        <ImpactView />
       </MemoryRouter>
     );
 
     expect(await screen.findByText("jnk-01")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Run self-check" }));
     expect(await screen.findByText(/Self-check results/)).toBeInTheDocument();
-    expect(await screen.findByRole("button", { name: "Explain" })).toBeInTheDocument();
   });
 });

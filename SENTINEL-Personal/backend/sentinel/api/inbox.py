@@ -89,6 +89,7 @@ def list_inbox(
             "acknowledged_by": r.acknowledged_by,
             "acknowledged_at": _iso(r.acknowledged_at),
             "escalated_at": _iso(r.escalated_at),
+            "noise": bool(getattr(r, "noise", False)),
         }
         for r in rows
     ]
@@ -98,6 +99,7 @@ def list_inbox(
 @router.post("/api/inbox/{alert_id}/ack")
 def acknowledge_alert(
     alert_id: str,
+    noise: bool = Query(default=False),
     user: SessionUser = Depends(require_role(Role.operator)),
     session: Session = Depends(get_session),
 ) -> dict:
@@ -105,12 +107,44 @@ def acknowledge_alert(
     row = session.get(AlertRow, alert_id)
     if row is None or row.ended_at is not None:
         raise HTTPException(status_code=404, detail="No open alert with that id")
+    changed = False
+    before = {"acknowledged_by": row.acknowledged_by, "noise": bool(getattr(row, "noise", False))}
     if row.acknowledged_by is None:
         row.acknowledged_by = user.username
         row.acknowledged_at = datetime.now(timezone.utc)
-        record(session, user.username, "alert.ack", alert_id, {"component": row.component_id})
+        changed = True
+    if noise and not getattr(row, "noise", False):
+        row.noise = True
+        changed = True
+    if changed:
+        after = {"acknowledged_by": row.acknowledged_by, "noise": bool(getattr(row, "noise", False))}
+        record(session, user.username, "alert.ack", alert_id, {"component": row.component_id}, before=before, after=after)
         session.commit()
-    return {"id": row.id, "acknowledged_by": row.acknowledged_by, "acknowledged_at": _iso(row.acknowledged_at)}
+    return {
+        "id": row.id,
+        "acknowledged_by": row.acknowledged_by,
+        "acknowledged_at": _iso(row.acknowledged_at),
+        "noise": bool(getattr(row, "noise", False)),
+    }
+
+
+@router.post("/api/inbox/{alert_id}/noise")
+def mark_alert_noise(
+    alert_id: str,
+    noise: bool = Query(default=True),
+    user: SessionUser = Depends(require_role(Role.operator)),
+    session: Session = Depends(get_session),
+) -> dict:
+    """Mark or unmark an alert as noise (feeds Leadership alert precision %)."""
+    row = session.get(AlertRow, alert_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="No alert with that id")
+    before = {"noise": bool(getattr(row, "noise", False))}
+    row.noise = bool(noise)
+    after = {"noise": bool(row.noise)}
+    record(session, user.username, "alert.noise", alert_id, {"component": row.component_id}, before=before, after=after)
+    session.commit()
+    return {"id": row.id, "noise": bool(row.noise)}
 
 
 @router.get("/api/oncall/current")

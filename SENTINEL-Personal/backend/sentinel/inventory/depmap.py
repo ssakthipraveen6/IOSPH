@@ -30,6 +30,7 @@ for discovered links, when it was last seen.
 from collections import defaultdict, deque
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+import threading
 from typing import Iterable
 
 from sentinel.inventory.loader import Inventory
@@ -260,10 +261,22 @@ def build_dependency_map(
                     for f in filers:
                         g.add_link(Link(nn, f, "hosted_on"))
 
+        comp_ids = {c.id for c in app.components}
         for grp in app.node_groups:
             gid = f"group:{app_id}/{grp.id}"
             g.add_node(gid, "group", grp.name, app_id)
             g.add_link(Link(app_node, gid, "has"))
+            if grp.parent:
+                parent_node = f"{app_id}/{grp.parent}" if grp.parent in comp_ids else f"group:{app_id}/{grp.parent}"
+                if parent_node in g.nodes:
+                    g.add_link(Link(gid, parent_node, "parent", "yaml"))
+            for dep in grp.depends_on:
+                if dep.startswith("shared/") and dep not in g.nodes:
+                    continue
+                if dep not in g.nodes:
+                    dep_app = dep.split("/", 1)[0]
+                    g.add_node(dep, "component", dep, dep_app)
+                g.add_link(Link(gid, dep, "depends_on", "yaml"))
             hosts_by_item[grp.id] = list(grp.hosts)
             src = "hosts_file" if grp.hosts_from else "yaml"
             for h in grp.hosts:
@@ -305,3 +318,35 @@ def build_dependency_map(
                 g.add_node(nid, kind, nid.split(":", 1)[-1], None, declared=False)
         g.add_link(Link(ln.src, dst, ln.kind, ln.source, ln.confidence, ln.last_seen))
     return g
+
+
+# Final plan F2 (P3): the app map and estate graph rebuild the same dependency map on every
+# request. Keep the last few, keyed by the inventory object (a reload makes a new one), the
+# discovered links (count and newest last_seen) and the minute, so link ageing still applies.
+_DEPMAP_CACHE: "dict[tuple, tuple[Inventory, DependencyMap]]" = {}
+_DEPMAP_LOCK = threading.Lock()
+_DEPMAP_MAX = 8
+
+
+def cached_dependency_map(
+    inventory: Inventory,
+    discovered: "list[Link]",
+    now: datetime | None = None,
+    max_age_days: int = 7,
+) -> DependencyMap:
+    """``build_dependency_map`` with a small cache. The result is shared: callers must not change it."""
+    from datetime import timezone as _tz
+
+    ref = now or datetime.now(_tz.utc)
+    newest = max((lk.last_seen for lk in discovered if getattr(lk, "last_seen", None)), default=None)
+    key = (id(inventory), len(discovered), newest, max_age_days, int(ref.timestamp() // 60))
+    with _DEPMAP_LOCK:
+        hit = _DEPMAP_CACHE.get(key)
+    if hit is not None and hit[0] is inventory:
+        return hit[1]
+    built = build_dependency_map(inventory, discovered, now=now, max_age_days=max_age_days)
+    with _DEPMAP_LOCK:
+        if len(_DEPMAP_CACHE) >= _DEPMAP_MAX:
+            _DEPMAP_CACHE.pop(next(iter(_DEPMAP_CACHE)))
+        _DEPMAP_CACHE[key] = (inventory, built)
+    return built

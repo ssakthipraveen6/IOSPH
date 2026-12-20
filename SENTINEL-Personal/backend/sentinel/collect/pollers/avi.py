@@ -86,13 +86,32 @@ class AviController:
                 out[str(name)] = float(points[-1]["value"])
         return out
 
-    def pool_counts(self, vs: dict) -> tuple[int, int]:
-        """(servers up, servers) over the pools of a virtual service, from /api/pool-inventory/<uuid> runtime."""
+    def pool_runtime(self, vs: dict) -> tuple[int, int, list[tuple[str, str, float]]]:
+        """(servers up, servers, [(pool, member, up), ...]) from /api/pool-inventory/<uuid> runtime."""
         up = total = 0
+        members: list[tuple[str, str, float]] = []
         for ref in vs_pool_uuids(vs):
-            rt = self._get(f"/api/pool-inventory/{ref}").json().get("runtime") or {}
+            body = self._get(f"/api/pool-inventory/{ref}").json()
+            cfg = body.get("config") if isinstance(body.get("config"), dict) else {}
+            pool_name = str(cfg.get("name") or body.get("name") or ref)
+            rt = body.get("runtime") or {}
             up += int(rt.get("num_servers_up") or 0)
             total += int(rt.get("num_servers") or 0)
+            raw_members = rt.get("members") or rt.get("servers") or body.get("members") or body.get("servers") or []
+            for m in raw_members:
+                if not isinstance(m, dict):
+                    continue
+                member = m.get("hostname") or (m.get("ip") or {}).get("addr") or m.get("name")
+                if not member:
+                    continue
+                state = _member_oper_state(m)
+                is_up = _member_is_up(state, m.get("enabled"))
+                members.append((pool_name, str(member), 1.0 if is_up else 0.0))
+        return up, total, members
+
+    def pool_counts(self, vs: dict) -> tuple[int, int]:
+        """(servers up, servers) over the pools of a virtual service, from /api/pool-inventory/<uuid> runtime."""
+        up, total, _ = self.pool_runtime(vs)
         return up, total
 
     def certificates(self, vs_uuid: str) -> list[dict]:
@@ -114,6 +133,23 @@ class AviController:
                     "sig_alg": str(c.get("signature_algorithm") or ""),
                 }
             out.append(self._cert_cache[cert_uuid])
+        return out
+
+    def pool_member_states(self, vs: dict) -> list[tuple[str, bool]]:
+        """(member, enabled in the pool config) for every server behind a virtual service.
+
+        Same ``/api/pool/<uuid>`` object as ``pool_members``; ``servers[].enabled`` defaults to
+        true. An active/passive pair (Nexus IQ) keeps the passive node disabled, so this says
+        which node takes traffic and warns when both are enabled."""
+        out: list[tuple[str, bool]] = []
+        seen: set[str] = set()
+        for ref in vs_pool_uuids(vs):
+            body = self._get(f"/api/pool/{ref}").json()
+            for srv in body.get("servers", []) or []:
+                name = srv.get("hostname") or (srv.get("ip") or {}).get("addr")
+                if name and str(name) not in seen:
+                    seen.add(str(name))
+                    out.append((str(name), srv.get("enabled", True) is not False))
         return out
 
     def pool_members(self, vs: dict) -> list[str]:
@@ -199,6 +235,27 @@ def vs_addresses(vs: dict) -> list[str]:
     return out
 
 
+def _member_oper_state(member: dict) -> str:
+    oper = member.get("oper_status")
+    if isinstance(oper, dict):
+        state = oper.get("state")
+        if state is not None:
+            return str(state).strip().upper()
+    elif isinstance(oper, str):
+        return oper.strip().upper()
+    for key in ("state", "status"):
+        val = member.get(key)
+        if val is not None:
+            return str(val).strip().upper()
+    return ""
+
+
+def _member_is_up(state: str, enabled: object = None) -> bool:
+    if enabled is False:
+        return False
+    return state in {"OPER_UP", "UP", "ENABLED_UP", "ENABLED-UP", "OPER_ENABLED_UP"}
+
+
 def _uuid_from_ref(ref: str, kind: str = "pool") -> str:
     """Last part of an Avi object URL such as https://ctrl/api/pool/pool-1234#name."""
     ref = ref.split("#", 1)[0].split("?", 1)[0].rstrip("/")
@@ -247,9 +304,16 @@ def poll_avi(
             health = (vs.get("health_score") or {}).get("health_score")
             if isinstance(health, (int, float)):
                 add("avi_vs_health_score", health)
-            up, total = controller.pool_counts(vs)
+            up, total, member_states = controller.pool_runtime(vs)
             add("avi_pool_members_up", up)
             add("avi_pool_members_total", total)
+            for pool_name, member, is_up in member_states:
+                add("avi_pool_member_up", is_up, pool=pool_name, member=member)
+            try:
+                for member, enabled in controller.pool_member_states(vs):
+                    add("avi_pool_member_enabled", 1.0 if enabled else 0.0, member=member)
+            except httpx.HTTPError as exc:
+                logger.warning("Avi pool members of %s not read: %s", name, exc)
             if uuid:
                 try:
                     metrics = controller.vs_metrics(uuid)

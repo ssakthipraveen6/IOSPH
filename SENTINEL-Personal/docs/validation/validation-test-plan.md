@@ -58,7 +58,7 @@ Where each part runs:
 ### L5. One command starts everything (dev)
 1. Make `backend/sentinel.env` from `config/sentinel.env.example`, with `SENTINEL_ENVIRONMENT=staging`, `SENTINEL_DIRECTORY=fake` and `SENTINEL_SECRET_PROVIDER=env`.
 2. `cd backend && .venv/Scripts/sentinel-launch --env sentinel.env all --port 8000`
-3. Second window: `curl -s -o /dev/null -w "%{http_code}" http://localhost:8000/api/health`
+3. Second window: `curl -s -o /dev/null -w "%{http_code}" http://localhost:8000/livez` (200; `/api/health` needs sign-in and answers 401)
 4. Third window: `cd frontend && npm run dev`, open http://localhost:5173 and sign in as `dev` / `dev`.
 5. Press Ctrl+C in the first window.
 6. `tasklist | grep -i -E "python|victoria|otelcol"`
@@ -82,8 +82,8 @@ Where each part runs:
 **Expected:** within about 2 seconds the first window prints `worker stopped with exit code ...; stopping the rest`, the API stops too, and the command exits with a non-zero code (`echo $?`).
 
 ### L8. Inventory check and setup-check with the example inventory
-1. `cd backend && .venv/Scripts/sentinel inventory check ../inventory-example`
-2. `SENTINEL_INVENTORY_DIR=../inventory-example .venv/Scripts/sentinel setup-check`
+1. `cd backend && .venv/Scripts/sentinel inventory check ../fixtures/inventory-example`
+2. `SENTINEL_INVENTORY_DIR=../fixtures/inventory-example .venv/Scripts/sentinel setup-check`
 
 **Expected:**
 - Step 1: all 17 apps, no error lines.
@@ -102,7 +102,7 @@ Where each part runs:
 - Both files exist with no `Host ... is not listed` error.
 
 ### L10. Hosts file error handling in the UI
-1. Copy `inventory-example` to a scratch folder and point `SENTINEL_INVENTORY_DIR` at it.
+1. Copy `fixtures/inventory-example` to a scratch folder and point `SENTINEL_INVENTORY_DIR` at it.
 2. Start the app (L5).
 3. In `hosts/bitbucket.ini`, put `bb-jump-01.example.internal` under both `[windows]` and `[linux]`, then click **Reload now** on the Inventory page.
 4. Undo the change, reload, then delete the scratch folder.

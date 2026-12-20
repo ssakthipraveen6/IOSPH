@@ -11,6 +11,8 @@ from starlette.middleware.gzip import GZipMiddleware
 
 from sentinel.ai.client import AiClient
 from sentinel.api.actions import router as actions_router
+from sentinel.api.ai_usage import router as ai_usage_router
+from sentinel.api.app_map import router as app_map_router
 from sentinel.api.alerts import router as alerts_router
 from sentinel.api.anomalies import router as anomalies_router
 from sentinel.api.approvals import router as approvals_router
@@ -29,6 +31,7 @@ from sentinel.api.databases import router as databases_router
 from sentinel.api.estate import entity_router as entity_router, router as estate_router
 from sentinel.api.explain import router as explain_router
 from sentinel.api.fleet import router as fleet_router
+from sentinel.api.errors import install_error_handlers
 from sentinel.api.health import router as health_router
 from sentinel.api.history import router as history_router
 from sentinel.api.hosts import router as hosts_router
@@ -44,8 +47,13 @@ from sentinel.api.licences import router as licences_router
 from sentinel.api.logs import router as logs_router
 from sentinel.api.maintenance import router as maintenance_router
 from sentinel.api.management import router as management_router
+from sentinel.api.leadership import router as leadership_router
+from sentinel.api.shared_infra import router as shared_infra_router
 from sentinel.api.metrics_explorer import router as metrics_explorer_router
 from sentinel.api.platform import router as platform_router
+from sentinel.api.ingest_events import router as ingest_events_router
+from sentinel.api.network_paths import router as network_paths_router
+from sentinel.api.renewals import router as renewals_router
 from sentinel.api.probes import router as probes_router
 from sentinel.api.search import router as search_router
 from sentinel.api.problems import router as problems_router
@@ -61,15 +69,20 @@ from sentinel.api.scorecard import router as scorecard_router
 from sentinel.api.settings import router as settings_router
 from sentinel.api.slos import router as slos_router
 from sentinel.api.status_page import router as status_router
+from sentinel.api.golden_path import router as golden_path_router
+from sentinel.api.what_changed import router as what_changed_router
+from sentinel.api.subscriptions import router as subscriptions_router
 from sentinel.api.switches import router as switches_router
 from sentinel.api.topology import router as topology_router
 from sentinel.api.versions import router as versions_router
-from sentinel.auth.ldap import Directory, LdapDirectory, StagingFakeDirectory
+from sentinel.auth.ldap import Directory, LdapDirectory, LocalDirectory, StagingFakeDirectory
 from sentinel.auth.roles import SessionUser, get_current_user
 from sentinel.config import DEFAULT_SESSION_SECRET, Settings
 from sentinel.db import Base, make_engine, make_session_factory, pool_options
 from sentinel.http_security import SecurityHeadersMiddleware
 from sentinel.logging_setup import ApiMetricsCollector, RequestObservabilityMiddleware
+from sentinel.api.cache import CacheInvalidationMiddleware
+from sentinel.ratelimit import RateLimitMiddleware
 from sentinel.envscope import EnvScopeMiddleware, allowed_environments
 from sentinel.inventory.loader import InventoryStore
 import sentinel.models  # noqa: F401  (registers every table for create_all)
@@ -95,6 +108,13 @@ def check_startup(settings: Settings) -> list[str]:
         problems.append("secret_provider cannot be 'env' in prod")
     if settings.directory == "fake":
         problems.append("directory cannot be 'fake' in prod")
+    if getattr(settings, "admin_requires_sso", False):
+        from sentinel.auth.sso import sso_config_problem
+
+        sso_problem = sso_config_problem(settings)
+        if sso_problem is not None:
+            # Otherwise every admin and manager would be locked out.
+            problems.append(f"admin_requires_sso is on but SSO is not set up: {sso_problem}")
     if settings.ai_base_url:
         host = urlparse(settings.ai_base_url).hostname or ""
         if host not in settings.ai_allowed_hosts:
@@ -111,6 +131,8 @@ def check_startup(settings: Settings) -> list[str]:
 def _resolve_directory(settings: Settings, directory: Directory | None) -> Directory:
     if directory is not None:
         return directory
+    if settings.directory == "local":
+        return LocalDirectory(settings.local_users_file)
     if settings.directory == "fake":
         if settings.environment != "staging":
             raise RuntimeError("Fake directory is only allowed when SENTINEL_ENVIRONMENT=staging")
@@ -181,9 +203,15 @@ def create_app(
             writer = MetricWriter(resolved.victoria_nodes or [resolved.victoria_url], auth=victoria_auth(resolved))
             flusher = ApiMetricsFlusher(app.state.api_metrics, writer, instance=socket.gethostname())
             flusher.start()
+        # Pick up inventory YAML edits without Inventory -> Reload (the worker does the same).
+        watcher = getattr(app.state, "inventory_watcher", None)
+        if watcher is not None:
+            watcher.start()
         try:
             yield
         finally:
+            if watcher is not None:
+                watcher.stop()
             if flusher is not None:
                 flusher.stop()
 
@@ -234,6 +262,7 @@ def create_app(
         connect_timeout=resolved.store_connect_timeout_s,
         read_timeout=resolved.store_read_timeout_s,
         retry_s=resolved.store_node_retry_s,
+        stored_columns=resolved.logs_stored_columns,
     )
     from sentinel.stores.traces import RealTraceStore, service_app_map
 
@@ -268,8 +297,20 @@ def create_app(
     load_result = inventory_store.reload()
     app.state.inventory_store = inventory_store
     app.state.inventory_errors = load_result.errors
+    from sentinel.inventory.watch import InventoryWatcher
+
+    app.state.inventory_watcher = InventoryWatcher(
+        inventory_store, on_reload=lambda result: setattr(app.state, "inventory_errors", result.errors)
+    )
     extra_excel = [resolved.demo_inventory_dir.parent / "excel-dashboards-demo"] if resolved.demo_env else []
-    app.state.excel_dash = ExcelDashStore(resolved.excel_dashboards_dir, extra_dirs=extra_excel)
+    app.state.excel_dash = ExcelDashStore(
+        resolved.excel_dashboards_dir,
+        extra_dirs=extra_excel,
+        max_rows=resolved.excel_max_rows,
+        max_sheets=resolved.excel_max_sheets,
+        max_charts=resolved.excel_max_charts,
+    )
+    app.state.excel_dash.warmup(set(inventory_store.everything.apps))
 
     @app.get("/api/ping")
     def ping() -> dict:
@@ -281,6 +322,7 @@ def create_app(
         from sqlalchemy import or_, select
         from sentinel.api.auth import _user_dict
         from sentinel.api.switches import get_ui_config
+        from sentinel.envscope import request_scope
         from sentinel.maintenance import MaintenanceWindowRow
 
         ui_cfg = get_ui_config(request)
@@ -304,9 +346,15 @@ def create_app(
                         or_(MaintenanceWindowRow.end.is_(None), MaintenanceWindowRow.end >= now),
                     )
                     .order_by(MaintenanceWindowRow.start.desc())
-                    .limit(5)
                 )
+                # Only windows of the chosen PROD/STG/DEMO environment (a DEMO window used to
+                # show its banner in STG too).
+                scope = request_scope(request)
                 for w in session.scalars(stmt).all():
+                    if not scope.has_maintenance(w.scope):
+                        continue
+                    if len(active_maintenance) >= 5:
+                        break
                     active_maintenance.append({
                         "id": w.id,
                         "reason": w.reason,
@@ -324,6 +372,9 @@ def create_app(
             "views_off_detail": ui_cfg["views_off_detail"],
             "active_maintenance": active_maintenance,
             "maintenance_notice": maintenance_notice,
+            "time_zone": resolved.ui_time_zone,
+            "agents_warn_pct": resolved.ui_agents_warn_pct,
+            "agents_crit_pct": resolved.ui_agents_crit_pct,
         }
 
     app.include_router(auth_router)
@@ -332,11 +383,13 @@ def create_app(
     app.include_router(audit_router)
     app.include_router(topology_router)
     app.include_router(apps_router)
+    app.include_router(ai_usage_router)
     app.include_router(hosts_router)
     app.include_router(infra_router)
     app.include_router(databases_router)
     app.include_router(checks_router)
     app.include_router(logs_router)
+    app.include_router(app_map_router)
     app.include_router(alerts_router)
     app.include_router(anomalies_router)
     app.include_router(maintenance_router)
@@ -366,12 +419,17 @@ def create_app(
     app.include_router(history_router)
     app.include_router(ask_router)
     app.include_router(management_router)
+    app.include_router(leadership_router)
+    app.include_router(shared_infra_router)
     app.include_router(slos_router)
     app.include_router(dashboards_router)
     app.include_router(excel_dash_router)
     app.include_router(capacity_router)
     app.include_router(reports_router)
     app.include_router(status_router)
+    app.include_router(golden_path_router)
+    app.include_router(what_changed_router)
+    app.include_router(subscriptions_router)
     app.include_router(switches_router)
     app.include_router(estate_router)
     app.include_router(entity_router)
@@ -382,8 +440,15 @@ def create_app(
     app.include_router(jenkins_ops_router)
     app.include_router(probes_router)
     app.include_router(search_router)
+    app.include_router(network_paths_router)
+    app.include_router(renewals_router)
+    app.include_router(ingest_events_router)
     api_metrics = ApiMetricsCollector()
     app.state.api_metrics = api_metrics
+    install_error_handlers(app)
+    # Inside RequestObservabilityMiddleware so a 429 still carries X-Request-ID.
+    app.add_middleware(CacheInvalidationMiddleware)
+    app.add_middleware(RateLimitMiddleware, settings=resolved)
     app.add_middleware(RequestObservabilityMiddleware, collector=api_metrics, slow_request_ms=resolved.slow_request_ms)
     app.add_middleware(SecurityHeadersMiddleware, is_prod=resolved.environment == "prod")
     app.add_middleware(EnvScopeMiddleware, settings=resolved)
