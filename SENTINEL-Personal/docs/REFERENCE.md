@@ -7,6 +7,7 @@ One-liner index of which file to open for each action.
 - **Start / stop / restart SENTINEL (STG / PROD Windows services)** → `infra/pre-req/01-windows-services/sentinel.ps1` & `docs/rollout/RUNBOOK.md` (§1)
 - **Agent / coding context & conventions** → `AGENT_CONTEXT.md`
 - **Build offline intranet bundle** → `infra/deploy/build-bundle.ps1` (versions/checksums: `infra/deploy/versions.json`)
+- **Download ClickHouse RPMs + offline zip on jumpserver** → `infra/deploy/download-offline-artifacts.ps1`
 - **Install / upgrade Windows services** → `infra/pre-req/01-windows-services/install.ps1` & `upgrade.ps1`
 - **Install ClickHouse on RHEL 9** → `infra/pre-req/03-clickhouse-rhel/README.md` & `install-rhel.sh`
 - **Roll out host agents & probe** → `infra/pre-req/02-agent-and-probe/README.md`
