@@ -1,0 +1,3 @@
+[console_scripts]
+sentinel = sentinel.cli:main
+sentinel-launch = sentinel.launch:main

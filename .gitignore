@@ -10,14 +10,7 @@ venv/
 dist-bundle/
 **/dist-bundle/
 *.rpm
-/SENTINEL-Personal/frontend/dist/
-/SENTINEL-Personal/backend/build/
-*.egg-info/
-**/backend/*.egg-info/
-__pycache__/
-**/__pycache__/
-*.py[cod]
-*.tsbuildinfo
+
 
 # Local databases, runtime logs, caches, backups
 # (Rooted so source folders like backend/sentinel/logs and frontend/src/views/logs are NOT ignored)
