@@ -21,21 +21,7 @@ __pycache__/
 
 # Local databases, runtime logs, caches, backups
 # (Rooted so source folders like backend/sentinel/logs and frontend/src/views/logs are NOT ignored)
-*.db
-*.db-journal
-*.db-wal
-*.db-shm
-/logs
-/SENTINEL-Personal/logs/
-*.log
-.pytest_cache/
-**/.pytest_cache/
-.mypy_cache/
-.ruff_cache/
-backups/
-**/backups/
-playwright-report/
-test-results/
+
 
 # Local secrets & runtime env files (NEVER commit)
 

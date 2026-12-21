@@ -1,0 +1,291 @@
+{
+  "timings": [
+    {
+      "label": "Favorites",
+      "href": "/favorites",
+      "headingMs": 20,
+      "settledMs": 23,
+      "revisitMs": 39
+    },
+    {
+      "label": "Home",
+      "href": "/home",
+      "headingMs": 84,
+      "settledMs": 86,
+      "revisitMs": 20
+    },
+    {
+      "label": "Console overview",
+      "href": "/console-overview",
+      "headingMs": 73,
+      "settledMs": 77,
+      "revisitMs": 48
+    },
+    {
+      "label": "Status page",
+      "href": "/status",
+      "headingMs": 22,
+      "settledMs": 24,
+      "revisitMs": 41
+    },
+    {
+      "label": "Impact map",
+      "href": "/impact",
+      "headingMs": 40,
+      "settledMs": 44,
+      "revisitMs": 22
+    },
+    {
+      "label": "Dependencies",
+      "href": "/dependencies",
+      "headingMs": 98,
+      "settledMs": 100
+    },
+    {
+      "label": "Problems",
+      "href": "/problems",
+      "headingMs": 87,
+      "settledMs": 90
+    },
+    {
+      "label": "Correlation",
+      "href": "/correlation",
+      "headingMs": 26,
+      "settledMs": 28
+    },
+    {
+      "label": "Alerts & on-call",
+      "href": "/alerts",
+      "headingMs": 67,
+      "settledMs": 69
+    },
+    {
+      "label": "Approvals",
+      "href": "/approvals",
+      "headingMs": 59,
+      "settledMs": 61
+    },
+    {
+      "label": "Fix actions",
+      "href": "/fix-actions",
+      "headingMs": 39,
+      "settledMs": 41
+    },
+    {
+      "label": "Incidents",
+      "href": "/incidents",
+      "headingMs": 49,
+      "settledMs": 56
+    },
+    {
+      "label": "Open issues",
+      "href": "/issues",
+      "headingMs": 42,
+      "settledMs": 44
+    },
+    {
+      "label": "Ask SENTINEL",
+      "href": "/ask",
+      "headingMs": 58,
+      "settledMs": 60
+    },
+    {
+      "label": "Infra health",
+      "href": "/infra-health",
+      "headingMs": 29,
+      "settledMs": 32
+    },
+    {
+      "label": "All apps & components",
+      "href": "/catalog",
+      "headingMs": 179,
+      "settledMs": 182
+    },
+    {
+      "label": "Applications",
+      "href": "/apps",
+      "headingMs": 119,
+      "settledMs": 157
+    },
+    {
+      "label": "Hosts",
+      "href": "/hosts",
+      "headingMs": 55,
+      "settledMs": 58
+    },
+    {
+      "label": "Databases",
+      "href": "/databases",
+      "headingMs": 71,
+      "settledMs": 103
+    },
+    {
+      "label": "Kubernetes",
+      "href": "/kubernetes",
+      "headingMs": 33,
+      "settledMs": 35
+    },
+    {
+      "label": "Network edge (Avi)",
+      "href": "/network-edge",
+      "headingMs": 60,
+      "settledMs": 62
+    },
+    {
+      "label": "Storage (NAS)",
+      "href": "/storage",
+      "headingMs": 63,
+      "settledMs": 65
+    },
+    {
+      "label": "Health checks",
+      "href": "/health-checks",
+      "headingMs": 64,
+      "settledMs": 67
+    },
+    {
+      "label": "Logs",
+      "href": "/logs",
+      "headingMs": 42,
+      "settledMs": 44
+    },
+    {
+      "label": "Anomalies",
+      "href": "/anomalies",
+      "headingMs": 55,
+      "settledMs": 57
+    },
+    {
+      "label": "Services",
+      "href": "/services",
+      "headingMs": 62,
+      "settledMs": 64
+    },
+    {
+      "label": "Traces",
+      "href": "/traces",
+      "headingMs": 32,
+      "settledMs": 1364
+    },
+    {
+      "label": "Metrics explorer",
+      "href": "/metrics",
+      "headingMs": 25,
+      "settledMs": 27
+    },
+    {
+      "label": "Dashboards",
+      "href": "/dashboards",
+      "headingMs": 50,
+      "settledMs": 52
+    },
+    {
+      "label": "Changes & maintenance",
+      "href": "/changes",
+      "headingMs": 31,
+      "settledMs": 33
+    },
+    {
+      "label": "Capacity & runway",
+      "href": "/capacity",
+      "headingMs": 44,
+      "settledMs": 47
+    },
+    {
+      "label": "Certificates & licences",
+      "href": "/licences",
+      "headingMs": 43,
+      "settledMs": 45
+    },
+    {
+      "label": "Versions & drift",
+      "href": "/versions",
+      "headingMs": 38,
+      "settledMs": 44
+    },
+    {
+      "label": "Security & posture",
+      "href": "/security",
+      "headingMs": 64,
+      "settledMs": 67
+    },
+    {
+      "label": "Management summary",
+      "href": "/management",
+      "headingMs": 49,
+      "settledMs": 85
+    },
+    {
+      "label": "Scorecard",
+      "href": "/scorecard",
+      "headingMs": 45,
+      "settledMs": 47
+    },
+    {
+      "label": "App dashboards",
+      "href": "/excel-dashboards",
+      "headingMs": 45,
+      "settledMs": 47
+    },
+    {
+      "label": "SLOs",
+      "href": "/slos",
+      "headingMs": 33,
+      "settledMs": 40
+    },
+    {
+      "label": "Scheduled reports",
+      "href": "/reports",
+      "headingMs": 43,
+      "settledMs": 45
+    },
+    {
+      "label": "Alert rules",
+      "href": "/alert-rules",
+      "headingMs": 35,
+      "settledMs": 37
+    },
+    {
+      "label": "Inventory",
+      "href": "/inventory",
+      "headingMs": 49,
+      "settledMs": 51
+    },
+    {
+      "label": "Features",
+      "href": "/features",
+      "headingMs": 76,
+      "settledMs": 83
+    },
+    {
+      "label": "Collectors & agents",
+      "href": "/collectors",
+      "headingMs": 91,
+      "settledMs": 93
+    },
+    {
+      "label": "Data readiness",
+      "href": "/readiness",
+      "headingMs": 55,
+      "settledMs": 57
+    },
+    {
+      "label": "Platform health",
+      "href": "/platform-health",
+      "headingMs": 61,
+      "settledMs": 68
+    },
+    {
+      "label": "Access & audit",
+      "href": "/access-audit",
+      "headingMs": 29,
+      "settledMs": 32
+    },
+    {
+      "label": "Settings",
+      "href": "/settings",
+      "headingMs": 71,
+      "settledMs": 109
+    }
+  ]
+}
