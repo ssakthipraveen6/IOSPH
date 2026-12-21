@@ -38,15 +38,7 @@ playwright-report/
 test-results/
 
 # Local secrets & runtime env files (NEVER commit)
-**/config/secrets.local.env
-*.local.env
-.env
-**/.env
-*.pem
-*.key
-*.pfx
+
 
 # OS / editor noise
-.DS_Store
-Thumbs.db
-~$*
+
